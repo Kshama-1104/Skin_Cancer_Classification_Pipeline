@@ -16,6 +16,7 @@ from skin_cancer_pipeline.inference.predictor import (
 )
 from skin_cancer_pipeline.inference.registry import ModelRegistry
 
+from werkzeug.exceptions import BadRequest
 
 def create_app(
     registry: Optional[ModelRegistry] = None,
@@ -30,6 +31,23 @@ def create_app(
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = max_content_length
     app.extensions["inference_service"] = service
+
+    def json_error_response(error):
+        response = jsonify({"error": error.description})
+        response.status_code = error.code
+
+        for header, value in error.get_headers():
+            if header.lower() != "content-type":
+                response.headers[header] = value
+
+        return response
+
+    @app.errorhandler(400)
+    @app.errorhandler(404)
+    @app.errorhandler(405)
+    @app.errorhandler(413)
+    def handle_http_error(error):
+        return json_error_response(error)
 
     @app.get("/health")
     def health():
@@ -73,7 +91,14 @@ def create_app(
                 return jsonify({"error": str(exc)}), 400
             raw_bytes = file.read()
         elif request.is_json:
-            payload = request.get_json(silent=True) or {}
+            try:
+                payload = request.get_json()
+            except BadRequest:
+                return jsonify({"error": "Malformed JSON request body"}), 400
+
+            if not isinstance(payload, dict):
+                return jsonify({"error": "JSON payload must be an object"}), 400
+
             requested_model = requested_model or payload.get("model_id")
             b64_data = payload.get("image_base64")
             if not b64_data or not isinstance(b64_data, str):

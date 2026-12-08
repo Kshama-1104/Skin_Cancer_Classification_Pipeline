@@ -201,6 +201,52 @@ class InferencePlatformTests(unittest.TestCase):
             0,
         )
 
+
+    def test_flask_api_returns_json_for_client_errors(self) -> None:
+        reg = ModelRegistry.load(
+            REPO_ROOT / "models" / "registry.json",
+            repo_root=REPO_ROOT,
+        )
+        app = create_app(registry=reg, max_content_length=128)
+        client = app.test_client()
+
+        # Malformed JSON
+        malformed = client.post(
+            "/predict",
+            data="{invalid-json",
+            content_type="application/json",
+        )
+        self.assertEqual(malformed.status_code, 400)
+        self.assertEqual(malformed.content_type, "application/json")
+        self.assertIn("Malformed JSON", malformed.get_json()["error"])
+
+        # JSON values must be objects
+        for payload in ([], 123, None):
+            response = client.post("/predict", json=payload)
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.content_type, "application/json")
+
+        # Unknown route
+        not_found = client.get("/unknown")
+        self.assertEqual(not_found.status_code, 404)
+        self.assertEqual(not_found.content_type, "application/json")
+
+        # Unsupported method
+        method_not_allowed = client.put("/health")
+        self.assertEqual(method_not_allowed.status_code, 405)
+        self.assertEqual(method_not_allowed.content_type, "application/json")
+        self.assertIn("GET", method_not_allowed.headers["Allow"])
+
+        # Request exceeding MAX_CONTENT_LENGTH
+        too_large = client.post(
+            "/predict",
+            data={"image": (bytes(256), "large.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(too_large.status_code, 413)
+        self.assertEqual(too_large.content_type, "application/json")
+
+
     def test_legacy_server_enforces_sha256_on_torchscript(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
