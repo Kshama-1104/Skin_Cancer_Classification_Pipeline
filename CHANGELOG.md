@@ -6,6 +6,13 @@ All notable changes to this project are documented here.
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- Verify `evaluate_checkpoint.py --sha256` before loading TorchScript models as well as state-dict checkpoints.
+
+---
+
 ## [v1.1.0-rc.1] - 2026-12-05 *(Pre-Release)*
 
 ### Added

@@ -2,6 +2,8 @@
 
 All model evaluations in historical notebooks are computed against the **validation split** (`val_loader` / `val_gen`). For **new independent held-out test evaluations** on prepared `test/<class>/` splits, use [scripts/evaluate_checkpoint.py](../../scripts/evaluate_checkpoint.py) with deterministic preprocessing (`Resize(256) -> CenterCrop(224)`).
 
+Supply `--sha256 <expected-digest>` to verify the checkpoint before either TorchScript or state-dict deserialization. A mismatch aborts evaluation without producing a report.
+
 ---
 
 ## 1. Classification Metrics Computed

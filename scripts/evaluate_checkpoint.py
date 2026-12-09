@@ -25,7 +25,13 @@ DEPLOY_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "skin
 if DEPLOY_DIR not in sys.path:
     sys.path.insert(0, DEPLOY_DIR)
 
-from inference_utils import PreprocessConfig, load_timm_classifier, preprocess_pil_image, safe_load_checkpoint  # noqa: E402
+from inference_utils import (  # noqa: E402
+    PreprocessConfig,
+    load_timm_classifier,
+    preprocess_pil_image,
+    safe_load_checkpoint,
+    verify_file_sha256,
+)
 
 
 VALID_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
@@ -52,6 +58,11 @@ def load_eval_model(
     arch: str,
     sha256: str | None,
 ) -> torch.nn.Module:
+    if not os.path.exists(model_path):
+        raise FileNotFoundError(f"Model file not found: {model_path}")
+    if sha256:
+        verify_file_sha256(model_path, sha256)
+
     try:
         scripted = torch.jit.load(model_path, map_location="cpu")
         scripted.eval()
