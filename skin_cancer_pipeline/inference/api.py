@@ -16,6 +16,7 @@ from skin_cancer_pipeline.inference.predictor import (
 )
 from skin_cancer_pipeline.inference.registry import ModelRegistry
 
+from werkzeug.exceptions import BadRequest, HTTPException
 
 def create_app(
     registry: Optional[ModelRegistry] = None,
@@ -30,6 +31,13 @@ def create_app(
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = max_content_length
     app.extensions["inference_service"] = service
+
+    @app.errorhandler(HTTPException)
+    def handle_http_error(error):
+        response = error.get_response()
+        response.set_data(jsonify({"error": error.description}).get_data())
+        response.content_type = "application/json"
+        return response
 
     @app.get("/health")
     def health():
@@ -73,8 +81,18 @@ def create_app(
                 return jsonify({"error": str(exc)}), 400
             raw_bytes = file.read()
         elif request.is_json:
-            payload = request.get_json(silent=True) or {}
-            requested_model = requested_model or payload.get("model_id")
+            try:
+                payload = request.get_json()
+            except BadRequest:
+                return jsonify({"error": "Malformed JSON request body"}), 400
+
+            if not isinstance(payload, dict):
+                return jsonify({"error": "JSON payload must be an object"}), 400
+
+            model_id = payload.get("model_id")
+            if model_id is not None and (not isinstance(model_id, str) or not model_id.strip()):
+                return jsonify({"error": "model_id must be a non-empty string or null"}), 400
+            requested_model = model_id or requested_model
             b64_data = payload.get("image_base64")
             if not b64_data or not isinstance(b64_data, str):
                 return jsonify({"error": "JSON payload must contain non-empty 'image_base64'"}), 400
