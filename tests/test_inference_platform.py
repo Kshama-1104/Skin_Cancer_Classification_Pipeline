@@ -14,6 +14,8 @@ import unittest
 from PIL import Image
 import torch
 
+from flask import request
+
 from skin_cancer_pipeline.cli.infer import main as infer_cli
 from skin_cancer_pipeline.exceptions import (
     CheckpointError,
@@ -210,6 +212,21 @@ class InferencePlatformTests(unittest.TestCase):
         app = create_app(registry=reg, max_content_length=128)
         client = app.test_client()
 
+        @app.get("/requires-json")
+        def requires_json():
+            request.get_json()
+            return "ok"
+
+        response = client.get(
+            "/requires-json",
+            data="plain text",
+            content_type="text/plain",
+        )
+
+        self.assertEqual(response.status_code, 415)
+        self.assertEqual(response.content_type, "application/json")
+        self.assertIn("Content-Type", response.get_json()["error"])
+
         # Malformed JSON
         malformed = client.post(
             "/predict",
@@ -230,6 +247,16 @@ class InferencePlatformTests(unittest.TestCase):
         not_found = client.get("/unknown")
         self.assertEqual(not_found.status_code, 404)
         self.assertEqual(not_found.content_type, "application/json")
+
+        for invalid_model_id in ("", "   ", 123, [], {}):
+            with self.subTest(model_id=invalid_model_id):
+                response = client.post(
+                "/predict",
+                json={"model_id": invalid_model_id},
+                )
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.content_type, "application/json")
+            self.assertIn("model_id", response.get_json()["error"])
 
         # Unsupported method
         method_not_allowed = client.put("/health")
