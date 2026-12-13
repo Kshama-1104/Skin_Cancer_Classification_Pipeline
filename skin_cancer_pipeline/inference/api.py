@@ -69,6 +69,8 @@ def create_app(
     @app.post("/predict")
     def predict():
         requested_model = request.args.get("model_id") or request.form.get("model_id")
+        if requested_model is not None and not requested_model.strip():
+            return jsonify({"error": "model_id must be a non-empty string or null"}), 400
         raw_bytes: Optional[bytes] = None
 
         if "image" in request.files:
@@ -92,7 +94,7 @@ def create_app(
             model_id = payload.get("model_id")
             if model_id is not None and (not isinstance(model_id, str) or not model_id.strip()):
                 return jsonify({"error": "model_id must be a non-empty string or null"}), 400
-            requested_model = model_id or requested_model
+            requested_model = requested_model or model_id
             b64_data = payload.get("image_base64")
             if not b64_data or not isinstance(b64_data, str):
                 return jsonify({"error": "JSON payload must contain non-empty 'image_base64'"}), 400

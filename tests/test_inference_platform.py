@@ -174,10 +174,21 @@ class InferencePlatformTests(unittest.TestCase):
 
         # JSON base64 /predict must return identical class & confidence
         b64_img = base64.b64encode(SAMPLE_PNG.read_bytes()).decode("ascii")
+        null_model = client.post("/predict", json={"image_base64": b64_img, "model_id": None})
+        self.assertEqual(null_model.status_code, 200)
         resp_json = client.post("/predict", json={"image_base64": b64_img})
         self.assertEqual(resp_json.status_code, 200)
         self.assertEqual(resp_json.get_json()["predicted_index"], mp_json["predicted_index"])
         self.assertAlmostEqual(resp_json.get_json()["confidence"], mp_json["confidence"], places=5)
+
+        precedence_model = client.post(
+            "/predict?model_id=mobilenet_v3_large_vit8788",
+            json={
+                "model_id": "keras_mobilenetv3_sgd",
+                "image_base64": b64_img,
+            },
+        )
+        self.assertEqual(precedence_model.status_code, 200)
 
         # Reject invalid uploads and fail closed on unavailable model_id
         bad_ext = client.post(
@@ -238,10 +249,29 @@ class InferencePlatformTests(unittest.TestCase):
         self.assertIn("Malformed JSON", malformed.get_json()["error"])
 
         # JSON values must be objects
-        for payload in ([], 123, None):
+        for payload in ([], 123):
             response = client.post("/predict", json=payload)
             self.assertEqual(response.status_code, 400)
             self.assertEqual(response.content_type, "application/json")
+        null_response = client.post(
+            "/predict",
+            data="null",
+            content_type="application/json",
+        )
+        self.assertEqual(null_response.status_code, 400)
+        self.assertEqual(
+            null_response.get_json()["error"],
+            "JSON payload must be an object"
+        )
+
+        empty_json = client.post(
+            "/predict",
+            data="",
+            content_type="application/json",
+        )
+        self.assertEqual(empty_json.status_code, 400)
+        self.assertEqual(empty_json.content_type, "application/json")
+        self.assertIn("Malformed JSON", empty_json.get_json()["error"])
 
         # Unknown route
         not_found = client.get("/unknown")
@@ -251,12 +281,12 @@ class InferencePlatformTests(unittest.TestCase):
         for invalid_model_id in ("", "   ", 123, [], {}):
             with self.subTest(model_id=invalid_model_id):
                 response = client.post(
-                "/predict",
-                json={"model_id": invalid_model_id},
+                    "/predict",
+                    json={"model_id": invalid_model_id},
                 )
-            self.assertEqual(response.status_code, 400)
-            self.assertEqual(response.content_type, "application/json")
-            self.assertIn("model_id", response.get_json()["error"])
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.content_type, "application/json")
+                self.assertIn("model_id", response.get_json()["error"])
 
         # Unsupported method
         method_not_allowed = client.put("/health")
