@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
 import torch
 
-from skin_cancer_pipeline.cli.experiment import main as experiment_cli
-from skin_cancer_pipeline.exceptions import ConfigurationError, DatasetValidationError
+from skin_cancer_pipeline.cli.experiment import build_parser, main as experiment_cli
+from skin_cancer_pipeline.exceptions import (
+    ConfigurationError,
+    DatasetValidationError,
+    SecurityVerificationError,
+)
 from skin_cancer_pipeline.experiment import (
     EarlyStoppingConfig,
     ExperimentConfig,
@@ -169,6 +175,127 @@ class ExperimentEngineTests(unittest.TestCase):
             self.assertEqual(experiment_cli(["init-config", "--out", str(cli_cfg), "--dataset-dir", str(ds_dir)]), 0)
             self.assertTrue(cli_cfg.is_file())
             self.assertEqual(experiment_cli(["compare", "--experiments-root", str(out_dir)]), 0)
+
+    def test_evaluate_cli_enforces_torchscript_sha256_before_loading(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ds_dir = root / "eval_ds"
+            _write_synthetic_dataset(ds_dir, {"benign": 3, "malignant": 3}, size=64)
+
+            model = build_model("custom_cnn", num_classes=2, pretrained=False, image_size=64)
+            model.eval()
+            scripted_path = root / "scripted.pt"
+            torch.jit.script(model).save(str(scripted_path))
+            actual_sha = hashlib.sha256(scripted_path.read_bytes()).hexdigest()
+
+            bad_report = root / "bad_report.json"
+            with patch("skin_cancer_pipeline.cli.experiment.torch.jit.load", wraps=torch.jit.load) as mock_jit:
+                with self.assertRaises(SecurityVerificationError):
+                    experiment_cli([
+                        "evaluate",
+                        "--model", str(scripted_path),
+                        "--data-dir", str(ds_dir),
+                        "--image-size", "64",
+                        "--resize-size", "74",
+                        "--sha256", "0" * 64,
+                        "--out-json", str(bad_report),
+                    ])
+                mock_jit.assert_not_called()
+            self.assertFalse(bad_report.exists())
+
+            good_report = root / "good_report.json"
+            rc = experiment_cli([
+                "evaluate",
+                "--model", str(scripted_path),
+                "--data-dir", str(ds_dir),
+                "--image-size", "64",
+                "--resize-size", "74",
+                "--sha256", actual_sha,
+                "--out-json", str(good_report),
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(good_report.is_file())
+            payload = json.loads(good_report.read_text(encoding="utf-8"))
+            self.assertEqual(payload["num_samples"], 6)
+            self.assertEqual(payload["classes"], ["benign", "malignant"])
+
+    def test_evaluate_cli_supports_device_and_batch_size(self) -> None:
+        parser = build_parser()
+        default_args = parser.parse_args(["evaluate", "--model", "m.pt", "--data-dir", "d"])
+        self.assertEqual(default_args.device, "auto")
+        self.assertEqual(default_args.batch_size, 16)
+
+        custom_args = parser.parse_args([
+            "evaluate", "--model", "m.pt", "--data-dir", "d",
+            "--device", "cuda:0", "--batch-size", "4",
+        ])
+        self.assertEqual(custom_args.device, "cuda:0")
+        self.assertEqual(custom_args.batch_size, 4)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ds_dir = root / "eval_ds"
+            _write_synthetic_dataset(ds_dir, {"benign": 3, "malignant": 3}, size=64)
+
+            model = build_model("custom_cnn", num_classes=2, pretrained=False, image_size=64)
+            state_path = root / "state_dict.pt"
+            torch.save(model.state_dict(), state_path)
+            state_sha = hashlib.sha256(state_path.read_bytes()).hexdigest()
+
+            scripted_path = root / "scripted.pt"
+            model.eval()
+            torch.jit.script(model).save(str(scripted_path))
+
+            with self.assertRaises(ConfigurationError):
+                experiment_cli([
+                    "evaluate",
+                    "--model", str(state_path),
+                    "--data-dir", str(ds_dir),
+                    "--batch-size", "0",
+                ])
+
+            with self.assertRaises(SecurityVerificationError):
+                experiment_cli([
+                    "evaluate",
+                    "--model", str(state_path),
+                    "--data-dir", str(ds_dir),
+                    "--arch", "custom_cnn",
+                    "--image-size", "64",
+                    "--resize-size", "74",
+                    "--sha256", "f" * 64,
+                ])
+
+            for label, ckpt, digest in (
+                ("torchscript", scripted_path, None),
+                ("state_dict", state_path, state_sha),
+            ):
+                with self.subTest(backend=label):
+                    out_json = root / f"{label}_eval.json"
+                    argv = [
+                        "evaluate",
+                        "--model", str(ckpt),
+                        "--data-dir", str(ds_dir),
+                        "--arch", "custom_cnn",
+                        "--image-size", "64",
+                        "--resize-size", "74",
+                        "--device", "cpu",
+                        "--batch-size", "2",
+                        "--out-json", str(out_json),
+                    ]
+                    if digest is not None:
+                        argv.extend(["--sha256", digest])
+
+                    with patch(
+                        "skin_cancer_pipeline.cli.experiment.evaluate_model",
+                        wraps=evaluate_model,
+                    ) as mock_eval:
+                        rc = experiment_cli(argv)
+                    self.assertEqual(rc, 0)
+                    self.assertTrue(out_json.is_file())
+                    called_model, called_loader = mock_eval.call_args.args[:2]
+                    self.assertFalse(called_model.training)
+                    self.assertEqual(called_loader.batch_size, 2)
+                    self.assertEqual(mock_eval.call_args.kwargs["device"], torch.device("cpu"))
 
 
 if __name__ == "__main__":

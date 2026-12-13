@@ -10,16 +10,18 @@ from typing import Optional, Sequence
 
 import torch
 
+from skin_cancer_pipeline.exceptions import CheckpointError, ConfigurationError
 from skin_cancer_pipeline.experiment.config import ExperimentConfig
 from skin_cancer_pipeline.experiment.data import scan_class_folder, stratified_split_directory
 from skin_cancer_pipeline.experiment.evaluation import evaluate_model
 from skin_cancer_pipeline.experiment.models import SUPPORTED_ARCHITECTURES, build_model
-from skin_cancer_pipeline.experiment.trainer import run_experiment
+from skin_cancer_pipeline.experiment.trainer import resolve_device, run_experiment
 from skin_cancer_pipeline.experiment.visualization import compare_experiment_runs
 from skin_cancer_pipeline.inference.preprocess import (
     PreprocessConfig,
     extract_state_dict,
     safe_load_checkpoint,
+    verify_file_sha256,
 )
 from skin_cancer_pipeline.logging_utils import configure_logging
 
@@ -69,6 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--image-size", type=int, default=224)
     p_eval.add_argument("--resize-size", type=int, default=256)
     p_eval.add_argument("--mode", default="resize_crop", choices=["resize_crop", "direct_resize"])
+    p_eval.add_argument("--device", default="auto", help="Execution device (auto, cpu, cuda)")
+    p_eval.add_argument("--batch-size", type=int, default=16, help="Evaluation batch size (default: 16)")
     p_eval.add_argument("--sha256", default=None)
     p_eval.add_argument("--out-json", default=None)
 
@@ -77,6 +81,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--out-dir", default=None)
 
     return parser
+
+
+def _load_evaluation_model(
+    model_path: str | Path,
+    *,
+    arch: str,
+    num_classes: int,
+    image_size: int,
+    device: torch.device,
+    expected_sha256: Optional[str] = None,
+) -> torch.nn.Module:
+    """Verify optional SHA-256 and load a TorchScript archive or state_dict checkpoint."""
+    path = Path(model_path)
+    if not path.is_file():
+        raise CheckpointError(f"Model file not found: {path}")
+    if expected_sha256:
+        verify_file_sha256(path, expected_sha256)
+
+    try:
+        raw_model: torch.nn.Module = torch.jit.load(str(path), map_location=device)
+    except Exception:
+        raw = safe_load_checkpoint(path, device=device, expected_sha256=expected_sha256)
+        state = extract_state_dict(raw)
+        raw_model = build_model(
+            architecture=arch,
+            num_classes=num_classes,
+            pretrained=False,
+            image_size=image_size,
+        )
+        raw_model.load_state_dict(state, strict=True)
+
+    return raw_model.to(device).eval()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -160,6 +196,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from torch.utils.data import DataLoader
         from skin_cancer_pipeline.experiment.data import SkinLesionDataset
 
+        if args.batch_size <= 0:
+            raise ConfigurationError(f"batch_size must be positive, got {args.batch_size}")
+        device = resolve_device(args.device)
+
         classes, samples = scan_class_folder(Path(args.data_dir), verify_images=True)
         pp_cfg = PreprocessConfig(
             image_size=args.image_size,
@@ -167,24 +207,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             mode=args.mode,
         )
         dataset = SkinLesionDataset(samples, preprocess_cfg=pp_cfg)
-        loader = DataLoader(dataset, batch_size=16, shuffle=False)
+        loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False)
 
-        raw_model: torch.nn.Module
-        try:
-            raw_model = torch.jit.load(args.model, map_location="cpu")
-            raw_model.eval()
-        except Exception:
-            raw = safe_load_checkpoint(args.model, device="cpu", expected_sha256=args.sha256)
-            state = extract_state_dict(raw)
-            raw_model = build_model(
-                architecture=args.arch,
-                num_classes=len(classes),
-                pretrained=False,
-                image_size=args.image_size,
-            )
-            raw_model.load_state_dict(state, strict=True)
+        raw_model = _load_evaluation_model(
+            args.model,
+            arch=args.arch,
+            num_classes=len(classes),
+            image_size=args.image_size,
+            device=device,
+            expected_sha256=args.sha256,
+        )
 
-        report = evaluate_model(raw_model, loader, classes=classes, device="cpu", split_name="eval")
+        report = evaluate_model(raw_model, loader, classes=classes, device=device, split_name="eval")
         if args.out_json:
             report.save_json(args.out_json)
         print(json.dumps(report.to_dict(), indent=2))
