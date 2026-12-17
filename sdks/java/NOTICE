@@ -1,0 +1,15 @@
+Skin Cancer Classification AI Java SDK (ai.skincancer:skin-cancer-ai)
+Copyright 2026 Kshama Mishra
+
+This package provides an official Java 17+ client for the Skin Cancer Classification
+AI Platform API (https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline),
+distributed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+Third-Party Runtime Dependencies (Declared in pom.xml, Not Vendored)
+================================================================================
+
+- com.fasterxml.jackson.core:jackson-databind (Apache-2.0)
+- com.fasterxml.jackson.core:jackson-core (Apache-2.0)
+- com.fasterxml.jackson.core:jackson-annotations (Apache-2.0)
+- com.fasterxml.jackson.datatype:jackson-datatype-jsr310 (Apache-2.0)

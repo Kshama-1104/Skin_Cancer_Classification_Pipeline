@@ -1,0 +1,13 @@
+Skin Cancer Classification AI Python SDK (`skin-cancer-ai`)
+Copyright 2026 Kshama Mishra
+
+This package provides a synchronous Python client for the Skin Cancer Classification
+AI Platform API (https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline),
+distributed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+Third-Party Runtime Dependencies (Installed Separately)
+================================================================================
+
+- httpx (BSD-3-Clause)
+- pydantic (MIT)

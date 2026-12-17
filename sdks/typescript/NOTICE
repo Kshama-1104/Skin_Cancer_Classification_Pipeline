@@ -1,0 +1,15 @@
+Skin Cancer Classification AI TypeScript SDK (skin-cancer-ai)
+Copyright 2026 Kshama Mishra
+
+This package provides an official TypeScript/JavaScript client for the
+Skin Cancer Classification AI Platform API
+(https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline),
+distributed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+Third-Party Runtime Dependencies
+================================================================================
+
+None. This package has zero third-party runtime dependencies and relies on
+standard Web Platform and Node.js (>=20) APIs (fetch, FormData, Blob,
+AbortController).
