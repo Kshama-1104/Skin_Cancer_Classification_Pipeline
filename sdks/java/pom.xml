@@ -42,7 +42,7 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
-    <jackson.version>2.18.2</jackson.version>
+    <jackson.version>2.18.13</jackson.version>
     <junit.version>5.11.4</junit.version>
     <javadoc.output.directory>${project.build.directory}/reports/apidocs</javadoc.output.directory>
   </properties>
@@ -211,6 +211,29 @@
             <configuration>
               <publishingServerId>central</publishingServerId>
               <autoPublish>false</autoPublish>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+
+    <profile>
+      <id>security-scan</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.owasp</groupId>
+            <artifactId>dependency-check-maven</artifactId>
+            <version>13.1.0</version>
+            <configuration>
+              <failBuildOnCVSS>7.0</failBuildOnCVSS>
+              <failOnError>true</failOnError>
+              <skipTestScope>false</skipTestScope>
+              <nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+              <formats>
+                <format>JSON</format>
+                <format>HTML</format>
+              </formats>
             </configuration>
           </plugin>
         </plugins>
