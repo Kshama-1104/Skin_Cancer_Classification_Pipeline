@@ -1,0 +1,157 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-skincancer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-skin_cancer_api}
+    ports:
+      # Bind only to loopback so PostgreSQL is never exposed publicly by default
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - api_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skincancer} -d ${POSTGRES_DB:-skin_cancer_api}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    user: "0:0"
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_dev_secret}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - api_minio_data:/data
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-skincancer}:${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-skin_cancer_api}
+      REPO_ROOT: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["alembic", "-c", "/app/api/alembic.ini", "upgrade", "head"]
+    restart: "no"
+
+  api:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      RESEARCH_ROLE_MODE: api
+      ENABLE_EMBEDDED_RESEARCH_WORKER: "false"
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-skin-cancer-research}
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_dev_secret}
+      S3_USE_SSL: "false"
+      S3_SSE_ALGORITHM: ${S3_SSE_ALGORITHM:-none}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-skincancer}:${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-skin_cancer_api}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-CHANGE_ME_DEV_JWT_SECRET_AT_LEAST_32_CHARS}
+      JWT_ISSUER: ${JWT_ISSUER:-skin-cancer-ai-platform}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-skin-cancer-ai-api}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:-CHANGE_ME_DEV_API_KEY_PEPPER_AT_LEAST_32_CHARS}
+      API_KEY_PREFIX: ${API_KEY_PREFIX:-sk_live_}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:8000}
+      ENABLE_REPO_VERIFIED_MODEL: ${ENABLE_REPO_VERIFIED_MODEL:-true}
+      VERIFY_SHA256: "true"
+      TORCH_DEVICE: ${TORCH_DEVICE:-cpu}
+      REPO_ROOT: /app
+    volumes:
+      - ../VIT:/app/VIT:ro
+      - ../models:/models:ro
+      - api_research_storage:/app/api_research_storage
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+    command:
+      - sh
+      - -c
+      - |
+        python -c "import time, urllib.request, boto3
+        for _ in range(30):
+            try:
+                urllib.request.urlopen('http://minio:9000/minio/health/live', timeout=2)
+                break
+            except Exception:
+                time.sleep(1)
+        s3 = boto3.client('s3', endpoint_url='http://minio:9000', aws_access_key_id='${MINIO_ROOT_USER:-minioadmin}', aws_secret_access_key='${MINIO_ROOT_PASSWORD:-minioadmin_dev_secret}')
+        b = '${S3_BUCKET_NAME:-skin-cancer-research}'
+        if b not in [x['Name'] for x in s3.list_buckets().get('Buckets', [])]:
+            s3.create_bucket(Bucket=b)" && exec uvicorn api.app.main:app --host 0.0.0.0 --port 8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 90s
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      RESEARCH_ROLE_MODE: worker
+      RESEARCH_WORKER_CONCURRENCY: ${RESEARCH_WORKER_CONCURRENCY:-1}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-skin-cancer-research}
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_dev_secret}
+      S3_USE_SSL: "false"
+      S3_SSE_ALGORITHM: ${S3_SSE_ALGORITHM:-none}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-skincancer}:${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-skin_cancer_api}
+      ENABLE_REPO_VERIFIED_MODEL: ${ENABLE_REPO_VERIFIED_MODEL:-true}
+      VERIFY_SHA256: "true"
+      TORCH_DEVICE: ${TORCH_DEVICE:-cpu}
+      REPO_ROOT: /app
+    volumes:
+      - ../VIT:/app/VIT:ro
+      - ../models:/models:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      api:
+        condition: service_healthy
+    command: ["python", "-m", "api.app.research.worker_daemon"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "api.app.research.worker_daemon", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  api_postgres_data:
+  api_minio_data:
+  api_research_storage:
