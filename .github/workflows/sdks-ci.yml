@@ -139,3 +139,346 @@ jobs:
               CP="$JAR:$(mvn -B dependency:build-classpath -Dmdep.outputFile=/dev/stdout -q)"
               javac --release 17 -cp "$CP" -d /tmp/ex examples/BasicUsage.java
             '
+
+  python-security:
+    name: Python SDK Security (pip-audit)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: sdks/python
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 for dependency scan
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python SDK runtime, dev dependencies and pinned pip-audit
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" pip-audit==2.10.1
+
+      - name: Run pip-audit against resolved Python SDK environment
+        run: |
+          set +e
+          pip-audit --skip-editable --format json --output "$RUNNER_TEMP/pip-audit-report.json"
+          PA_EXIT=$?
+          echo "PIP_AUDIT_EXIT=$PA_EXIT" >> "$GITHUB_ENV"
+          exit 0
+
+      - name: Evaluate pip-audit JSON findings against severity policy (block HIGH/CRITICAL)
+        env:
+          REPORT_PATH: ${{ runner.temp }}/pip-audit-report.json
+          STEP_SUMMARY: ${{ github.step_summary }}
+        run: |
+          python - <<'PY'
+          import json
+          import math
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          report_path = os.environ["REPORT_PATH"]
+          pa_exit = int(os.environ.get("PIP_AUDIT_EXIT", "1"))
+
+          if not os.path.isfile(report_path):
+              print("::error::pip-audit report file was not created.", file=sys.stderr)
+              sys.exit(1)
+
+          try:
+              with open(report_path, encoding="utf-8") as fh:
+                  report = json.load(fh)
+          except Exception as exc:
+              print(f"::error::Failed to parse pip-audit JSON report: {exc}", file=sys.stderr)
+              sys.exit(1)
+
+          deps = report.get("dependencies")
+          if not isinstance(deps, list):
+              print("::error::Malformed pip-audit JSON report: missing 'dependencies' list.", file=sys.stderr)
+              sys.exit(1)
+
+          unexpected_skips = [
+              f"{d.get('name')} ({d.get('version')}): {d.get('skip_reason')}"
+              for d in deps
+              if isinstance(d, dict)
+              and d.get("skip_reason")
+              and not (
+                  d.get("name") == "skin-cancer-ai"
+                  and "editable" in str(d.get("skip_reason", "")).lower()
+              )
+          ]
+          if unexpected_skips:
+              print("::error::pip-audit skipped dependencies unexpectedly: " + "; ".join(unexpected_skips), file=sys.stderr)
+              sys.exit(1)
+
+          def _cvss3_base_score(vector: str) -> float | None:
+              if not vector.startswith("CVSS:3."):
+                  return None
+              parts = {}
+              for seg in vector.split("/")[1:]:
+                  if ":" in seg:
+                      k, v = seg.split(":", 1)
+                      parts[k] = v
+              try:
+                  av = {"N": 0.85, "A": 0.62, "L": 0.55, "P": 0.2}[parts["AV"]]
+                  ac = {"L": 0.77, "H": 0.44}[parts["AC"]]
+                  s_changed = parts["S"] == "C"
+                  pr_map = (
+                      {"N": 0.85, "L": 0.68, "H": 0.50}
+                      if s_changed
+                      else {"N": 0.85, "L": 0.62, "H": 0.27}
+                  )
+                  pr = pr_map[parts["PR"]]
+                  ui = {"N": 0.85, "R": 0.62}[parts["UI"]]
+                  cia = {"N": 0.0, "L": 0.22, "H": 0.56}
+                  isc_base = 1.0 - ((1.0 - cia[parts["C"]]) * (1.0 - cia[parts["I"]]) * (1.0 - cia[parts["A"]]))
+                  if isc_base <= 0.0:
+                      return 0.0
+                  if s_changed:
+                      impact = 7.52 * (isc_base - 0.029) - 3.25 * ((isc_base - 0.02) ** 15)
+                  else:
+                      impact = 6.42 * isc_base
+                  if impact <= 0.0:
+                      return 0.0
+                  exploitability = 8.22 * av * ac * pr * ui
+                  raw = min(1.08 * (impact + exploitability), 10.0) if s_changed else min(impact + exploitability, 10.0)
+                  return math.ceil(raw * 10.0) / 10.0
+              except KeyError:
+                  return None
+
+          def _score_to_level(score: float) -> str:
+              if score >= 9.0:
+                  return "CRITICAL"
+              if score >= 7.0:
+                  return "HIGH"
+              if score >= 4.0:
+                  return "MEDIUM"
+              if score > 0.0:
+                  return "LOW"
+              return "NONE"
+
+          def _fetch_osv(vuln_id: str) -> dict | None:
+              url = f"https://api.osv.dev/v1/vulns/{vuln_id}"
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as resp:
+                      return json.loads(resp.read().decode("utf-8"))
+              except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+                  return None
+
+          def _classify(vuln_id: str, aliases: list[str]) -> tuple[str, float | None]:
+              best_level: str | None = None
+              best_score: float | None = None
+              rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "NONE": 0}
+              for candidate in [vuln_id, *aliases]:
+                  data = _fetch_osv(candidate)
+                  if not isinstance(data, dict):
+                      continue
+                  for sev in data.get("severity") or []:
+                      if isinstance(sev, dict) and str(sev.get("type", "")).startswith("CVSS_V3"):
+                          sc = _cvss3_base_score(str(sev.get("score", "")))
+                          if sc is not None:
+                              lvl = _score_to_level(sc)
+                              if best_level is None or rank[lvl] > rank[best_level]:
+                                  best_level, best_score = lvl, sc
+                  db_sev = (data.get("database_specific") or {}).get("severity")
+                  if isinstance(db_sev, str):
+                      norm = {"CRITICAL": "CRITICAL", "HIGH": "HIGH", "MODERATE": "MEDIUM", "MEDIUM": "MEDIUM", "LOW": "LOW"}.get(db_sev.upper())
+                      if norm and (best_level is None or rank[norm] > rank[best_level]):
+                          best_level = norm
+              return (best_level or "UNKNOWN"), best_score
+
+          seen: set[tuple[str, str, str]] = set()
+          findings: list[dict] = []
+          for dep in deps:
+              name = str(dep.get("name", ""))
+              version = str(dep.get("version", ""))
+              for vuln in dep.get("vulns") or []:
+                  vid = str(vuln.get("id", ""))
+                  key = (name, version, vid)
+                  if key in seen:
+                      continue
+                  seen.add(key)
+                  aliases = [str(a) for a in (vuln.get("aliases") or [])]
+                  level, score = _classify(vid, aliases)
+                  fixes = [str(f) for f in (vuln.get("fix_versions") or [])]
+                  findings.append(
+                      {
+                          "package": name,
+                          "version": version,
+                          "id": vid,
+                          "aliases": aliases,
+                          "severity": level,
+                          "cvss": score,
+                          "fixes": fixes,
+                      }
+                  )
+
+          if not findings and pa_exit != 0:
+              print(f"::error::pip-audit exited with {pa_exit} and returned zero parsed vulnerabilities (possible network/scanner error).", file=sys.stderr)
+              sys.exit(1)
+
+          summary_lines = [
+              "### Python SDK Security Scan (`pip-audit`)",
+              f"- Packages audited: `{len(deps)}`",
+              f"- Distinct vulnerabilities found: `{len(findings)}`",
+          ]
+          blocking = [f for f in findings if f["severity"] in ("CRITICAL", "HIGH", "UNKNOWN")]
+          for item in findings:
+              cvss_txt = f"{item['cvss']:.1f}" if item["cvss"] is not None else "n/a"
+              fix_txt = ", ".join(item["fixes"]) if item["fixes"] else "none"
+              alias_txt = ", ".join(item["aliases"]) if item["aliases"] else "none"
+              line = (
+                  f"- `{item['package']}=={item['version']}`: `{item['id']}` "
+                  f"(aliases: {alias_txt}) — **{item['severity']}** (CVSS: {cvss_txt}), fix: `{fix_txt}`"
+              )
+              print(line)
+              summary_lines.append(line)
+
+          step_summary = os.environ.get("STEP_SUMMARY")
+          if step_summary:
+              with open(step_summary, "a", encoding="utf-8") as sfh:
+                  sfh.write("\n".join(summary_lines) + "\n")
+
+          if blocking:
+              print(
+                  f"::error::{len(blocking)} blocking Python dependency vulnerability(s) found (HIGH/CRITICAL/UNKNOWN).",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print("Python SDK dependency security policy check passed (no HIGH/CRITICAL vulnerabilities).")
+          PY
+
+      - name: Upload pip-audit report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-pip-audit-report
+          path: ${{ runner.temp }}/pip-audit-report.json
+
+  typescript-security:
+    name: TypeScript SDK Security (npm audit)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: sdks/typescript
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: sdks/typescript/package-lock.json
+
+      - name: Install isolated dependencies from lockfile
+        run: npm ci
+
+      - name: Audit full and production dependency trees (JSON)
+        run: |
+          npm audit --json > "$RUNNER_TEMP/npm-audit-full.json" || true
+          npm audit --omit=dev --json > "$RUNNER_TEMP/npm-audit-prod.json" || true
+          node -e '
+            const fs = require("node:fs");
+            const files = [
+              ["full", process.env.RUNNER_TEMP + "/npm-audit-full.json"],
+              ["prod", process.env.RUNNER_TEMP + "/npm-audit-prod.json"],
+            ];
+            let hasBlocking = false;
+            const summary = ["### TypeScript SDK Security Scan (`npm audit`)"];
+            for (const [scope, file] of files) {
+              const data = JSON.parse(fs.readFileSync(file, "utf8"));
+              if (data.error) {
+                console.error(`npm audit (${scope}) error:`, JSON.stringify(data.error));
+                process.exit(1);
+              }
+              const vulns = data?.metadata?.vulnerabilities;
+              if (!vulns || typeof vulns !== "object") {
+                console.error(`Malformed npm audit (${scope}) metadata.`);
+                process.exit(1);
+              }
+              const line = `- **${scope}**: critical=${vulns.critical || 0}, high=${vulns.high || 0}, moderate=${vulns.moderate || 0}, low=${vulns.low || 0}, info=${vulns.info || 0}`;
+              console.log(line);
+              summary.push(line);
+              if ((vulns.critical || 0) + (vulns.high || 0) > 0) {
+                hasBlocking = true;
+              }
+            }
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join("\n") + "\n");
+            }
+            if (hasBlocking) {
+              console.error("Blocking HIGH/CRITICAL vulnerabilities found in npm audit.");
+              process.exit(1);
+            }
+          '
+          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=high
+
+      - name: Upload npm audit JSON reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: typescript-npm-audit-reports
+          path: |
+            ${{ runner.temp }}/npm-audit-full.json
+            ${{ runner.temp }}/npm-audit-prod.json
+
+  java-security:
+    name: Java SDK Security (OWASP Dependency-Check)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Maven packages and OWASP Dependency-Check NVD store
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ${{ runner.temp }}/odc-data
+          key: ${{ runner.os }}-java-security-${{ hashFiles('sdks/java/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-java-security-
+
+      - name: Run OWASP Dependency-Check (CVSS >= 7.0 blocks, test scope included)
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          mkdir -p "${{ runner.temp }}/odc-data"
+          DOCKER_ENV_ARGS=()
+          if [ -n "${NVD_API_KEY:-}" ]; then
+            DOCKER_ENV_ARGS+=(-e NVD_API_KEY)
+          else
+            echo "::notice::Optional NVD_API_KEY secret is not configured; NVD feed update will run unauthenticated."
+          fi
+          docker run --rm \
+            "${DOCKER_ENV_ARGS[@]}" \
+            -v "$HOME/.m2:/root/.m2" \
+            -v "${{ runner.temp }}/odc-data:/odc-data" \
+            -v "${{ github.workspace }}/sdks/java:/workspace" \
+            -w /workspace \
+            maven:3.9-eclipse-temurin-17 \
+            mvn -B -Psecurity-scan dependency-check:check -DdataDirectory=/odc-data
+
+      - name: Upload OWASP Dependency-Check reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: java-owasp-dependency-check-reports
+          path: |
+            sdks/java/target/dependency-check-report.json
+            sdks/java/target/dependency-check-report.html
