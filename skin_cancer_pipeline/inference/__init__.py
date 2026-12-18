@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from skin_cancer_pipeline.inference.api import create_app
+from typing import Any
+
 from skin_cancer_pipeline.inference.loader import LoadedModelBundle, load_verified_model
 from skin_cancer_pipeline.inference.predictor import InferenceService, PredictionResult
 from skin_cancer_pipeline.inference.preprocess import (
@@ -28,3 +29,12 @@ __all__ = [
     "safe_load_checkpoint",
     "verify_file_sha256",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Lazily expose Flask `create_app` so non-Flask consumers (experiment/FastAPI) do not require Flask."""
+    if name == "create_app":
+        from skin_cancer_pipeline.inference.api import create_app
+
+        return create_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

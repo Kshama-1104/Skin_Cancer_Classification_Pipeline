@@ -62,5 +62,16 @@ outputs/
 *.sqlite
 *.sqlite3
 backend_artifacts/
+api_research_storage/
 storage/
 .pytest_cache/
+
+# Terraform local cache, state, and local variable/backend files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+backend.hcl
+*.backend.hcl
+!backend.hcl.example

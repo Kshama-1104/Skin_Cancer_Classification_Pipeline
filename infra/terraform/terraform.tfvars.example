@@ -1,0 +1,26 @@
+# Example Terraform variables (copy to terraform.tfvars locally; never commit real secrets or accounts)
+project_name              = "skin-cancer-ai"
+environment               = "production"
+enable_ephemeral_runtime  = true # Required true for production; keep false in staging between sprints for ~$2.41/mo idle foundation
+aws_region                = "ap-southeast-2"
+availability_zones        = ["ap-southeast-2a", "ap-southeast-2b"]
+enable_nat_gateway        = false # Beta: zero NAT GW cost, tasks use strict SGs; true for private-subnet production
+api_image_tag             = "1.2.3"
+worker_image_tag          = "1.2.2"
+migrate_image_tag         = "1.2.3"
+api_cpu                   = 512
+api_memory                = 2048
+api_desired_count         = 0
+worker_cpu                = 1024
+worker_memory             = 2048
+worker_desired_count      = 0
+worker_concurrency        = 1
+rds_instance_class        = "db.t4g.micro"
+rds_allocated_storage     = 20
+rds_multi_az              = false
+rds_deletion_protection   = true
+cors_allowed_origins      = "https://app.example.org"
+enable_repo_verified_model = true
+# Required when environment = "production" (empty is allowed only in non-production with restricted alb_ingress_cidrs)
+# acm_certificate_arn     = "arn:aws:acm:ap-southeast-2:YOUR_ACCOUNT:certificate/YOUR_CERT_ID"
+# alarm_email             = "ops@example.org"

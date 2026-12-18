@@ -1,0 +1,8 @@
+# Example partial Terraform S3 backend configuration (never commit real backend.hcl or account secrets).
+# Copy to `infra/terraform/backend.hcl` and initialize with:
+#   terraform init -backend-config=backend.hcl
+bucket       = "CHANGE_ME_TERRAFORM_STATE_BUCKET"
+key          = "skin-cancer-ai/phase4/terraform.tfstate"
+region       = "ap-southeast-2"
+encrypt      = true
+use_lockfile = true

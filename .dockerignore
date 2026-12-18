@@ -1,0 +1,64 @@
+# Version control, CI, and developer environments
+.git/
+.gitignore
+.gitattributes
+.github/
+.venv/
+venv/
+ENV/
+env/
+.idea/
+.vscode/
+
+# Python caches & test/lint artifacts
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+.pytest_cache/
+**/.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Jupyter checkpoints & notebooks
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+*.ipynb
+
+# Secrets, local config, keys, certificates, local DBs, and runtime scratch storage
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+*.db
+*.sqlite
+*.sqlite3
+*.tfvars
+*.tfstate
+*.tfstate.*
+api_research_storage/
+**/api_research_storage/
+backend_artifacts/
+outputs/
+storage/
+
+# Infrastructure, docs, legacy backend, tests, scripts, and unused experiment directories
+infra/
+docs/
+backend/
+tests/
+scripts/
+assets/
+models/
+skin cancer checker/
+used dataset/
+5 models with 4 optimizers/
+5 model with finetune/
+5 model with finetune early stopage/
+6 models normal training/
+CBAM and other/
+37k dataset train models/
