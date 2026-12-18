@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class _SDKBaseModel(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
 
 class HealthResponse(_SDKBaseModel):
@@ -28,7 +28,7 @@ class ReadinessResponse(_SDKBaseModel):
     ready: bool
     status: str
     database: str
-    verified_models_count: int
+    verified_models_count: int = Field(..., ge=0)
     available_model_ids: List[str]
     device: str
     timestamp: datetime
@@ -38,17 +38,17 @@ class ReadinessResponse(_SDKBaseModel):
 class InputDimensions(_SDKBaseModel):
     """Expected spatial and channel dimensions after server preprocessing."""
 
-    width: int
-    height: int
-    channels: int = 3
+    width: int = Field(..., ge=1)
+    height: int = Field(..., ge=1)
+    channels: int = Field(default=3, ge=1)
 
 
 class PreprocessingDescription(_SDKBaseModel):
     """Deterministic image preprocessing specification."""
 
     mode: str
-    resize_size: int
-    image_size: int
+    resize_size: int = Field(..., ge=1)
+    image_size: int = Field(..., ge=1)
     normalize_mode: str
     mean: List[float]
     std: List[float]
@@ -74,7 +74,7 @@ class ModelMetadata(_SDKBaseModel):
     display_name: str
     architecture: str
     task: str
-    num_classes: int
+    num_classes: int = Field(..., ge=1)
     labels: Optional[List[str]] = None
     supported_image_formats: List[str]
     input_dimensions: InputDimensions
@@ -90,7 +90,7 @@ class ModelListResponse(_SDKBaseModel):
     """List of verified models returned by GET /api/v1/models."""
 
     default_model_id: Optional[str] = None
-    count: int
+    count: int = Field(..., ge=0)
     models: List[ModelMetadata]
 
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import logging
+import math
 from pathlib import Path
 from typing import Callable, List
 from unittest.mock import patch
@@ -749,3 +751,238 @@ def test_runtime_response_validation_rejects_malformed_and_preserves_nullable_an
     assert meta_ok.labels is None
     assert meta_ok.provenance.sha256_checksum is None
     assert meta_ok.provenance.notes is None
+
+
+@pytest.mark.parametrize(
+    ("mutator",),
+    [
+        (lambda d: d.__setitem__("num_classes", 0),),
+        (lambda d: d.__setitem__("num_classes", -1),),
+        (lambda d: d["input_dimensions"].__setitem__("width", 0),),
+        (lambda d: d["input_dimensions"].__setitem__("width", -5),),
+        (lambda d: d["input_dimensions"].__setitem__("height", 0),),
+        (lambda d: d["input_dimensions"].__setitem__("height", -3),),
+        (lambda d: d["input_dimensions"].__setitem__("channels", 0),),
+        (lambda d: d["input_dimensions"].__setitem__("channels", -1),),
+        (lambda d: d["preprocessing"].__setitem__("resize_size", 0),),
+        (lambda d: d["preprocessing"].__setitem__("resize_size", -2),),
+        (lambda d: d["preprocessing"].__setitem__("image_size", 0),),
+        (lambda d: d["preprocessing"].__setitem__("image_size", -4),),
+    ],
+)
+def test_model_metadata_rejects_non_positive_numeric_bounds(mutator: Callable[[dict], None]) -> None:
+    payload = _model_metadata_payload()
+    mutator(payload)
+
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload)),
+    ) as client:
+        with pytest.raises(ServerError):
+            client.get_model("mobilenet_v3_large_vit8788")
+
+
+def test_list_models_and_ready_numeric_lower_bounds() -> None:
+    # count = -1 rejected; count = 0 with empty models accepted
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                json={"default_model_id": None, "count": -1, "models": []},
+            )
+        ),
+    ) as client:
+        with pytest.raises(ServerError):
+            client.list_models()
+
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                json={"default_model_id": None, "count": 0, "models": []},
+            )
+        ),
+    ) as client:
+        empty_list = client.list_models()
+        assert empty_list.count == 0
+        assert empty_list.models == []
+
+    # verified_models_count = -1 rejected; verified_models_count = 0 accepted
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={**_ready_payload(ready=False), "verified_models_count": -1})
+        ),
+    ) as client:
+        with pytest.raises(ServerError):
+            client.ready()
+
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json=_ready_payload(ready=False))
+        ),
+    ) as client:
+        not_ready = client.ready()
+        assert not_ready.verified_models_count == 0
+
+
+def test_positive_and_zero_boundary_values_accepted() -> None:
+    meta_payload = _model_metadata_payload()
+    meta_payload["num_classes"] = 1
+    meta_payload["input_dimensions"] = {"width": 1, "height": 1, "channels": 1}
+    meta_payload["preprocessing"]["resize_size"] = 1
+    meta_payload["preprocessing"]["image_size"] = 1
+    meta_payload["preprocessing"]["mean"] = [0.0, 0.0, 0.0]
+    meta_payload["preprocessing"]["std"] = [0.0, 1.0, 0.5]
+
+    pred_payload = _prediction_payload()
+    pred_payload["predicted_index"] = 0
+    pred_payload["confidence"] = 0.0
+    pred_payload["inference_time_ms"] = 0.0
+    pred_payload["probabilities"] = {"benign": 0.0, "malignant": 1.0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/v1/models/"):
+            return httpx.Response(200, json=meta_payload)
+        if request.url.path == "/api/v1/predict":
+            return httpx.Response(200, json=pred_payload)
+        return httpx.Response(404)
+
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        api_key=_dummy_api_key(),
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        meta = client.get_model("mobilenet_v3_large_vit8788")
+        assert meta.num_classes == 1
+        assert meta.input_dimensions.width == 1
+        assert meta.input_dimensions.height == 1
+        assert meta.input_dimensions.channels == 1
+        assert meta.preprocessing.resize_size == 1
+        assert meta.preprocessing.image_size == 1
+        assert meta.preprocessing.mean == [0.0, 0.0, 0.0]
+
+        pred = client.predict(b"\x89PNG\r\n\x1a\nfake")
+        assert pred.predicted_index == 0
+        assert pred.confidence == 0.0
+        assert pred.inference_time_ms == 0.0
+        assert pred.probabilities == {"benign": 0.0, "malignant": 1.0}
+
+
+def test_canonical_optional_defaults_and_required_fields() -> None:
+    # Canonical FastAPI schemas (api/app/schemas/model.py) define defaults:
+    # InputDimensionsSchema.channels = 3 and ModelMetadataResponse.is_default = False.
+    omitted_defaults_payload = _model_metadata_payload()
+    omitted_defaults_payload.pop("is_default")
+    omitted_defaults_payload["input_dimensions"].pop("channels")
+
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=omitted_defaults_payload)),
+    ) as client:
+        meta = client.get_model("mobilenet_v3_large_vit8788")
+        assert meta.is_default is False
+        assert meta.input_dimensions.channels == 3
+
+    # Explicit None for non-nullable fields with defaults must still be rejected.
+    for mutator in (
+        lambda d: d.__setitem__("is_default", None),
+        lambda d: d["input_dimensions"].__setitem__("channels", None),
+    ):
+        bad_payload = _model_metadata_payload()
+        mutator(bad_payload)
+        with SkinCancerAIClient(
+            base_url="https://api.example.org",
+            transport=httpx.MockTransport(lambda _, p=bad_payload: httpx.Response(200, json=p)),
+        ) as client:
+            with pytest.raises(ServerError):
+                client.get_model("mobilenet_v3_large_vit8788")
+
+    # Omitted required fields across response models must fail with ServerError.
+    required_model_cases = [
+        lambda d: d.pop("num_classes"),
+        lambda d: d["input_dimensions"].pop("width"),
+        lambda d: d["input_dimensions"].pop("height"),
+        lambda d: d["preprocessing"].pop("resize_size"),
+        lambda d: d["preprocessing"].pop("image_size"),
+        lambda d: d.pop("provenance"),
+    ]
+    for mutator in required_model_cases:
+        missing_payload = _model_metadata_payload()
+        mutator(missing_payload)
+        with SkinCancerAIClient(
+            base_url="https://api.example.org",
+            transport=httpx.MockTransport(lambda _, p=missing_payload: httpx.Response(200, json=p)),
+        ) as client:
+            with pytest.raises(ServerError):
+                client.get_model("mobilenet_v3_large_vit8788")
+
+    for ready_key in ("ready", "verified_models_count", "available_model_ids"):
+        bad_ready = _ready_payload()
+        bad_ready.pop(ready_key)
+        with SkinCancerAIClient(
+            base_url="https://api.example.org",
+            transport=httpx.MockTransport(lambda _, p=bad_ready: httpx.Response(200, json=p)),
+        ) as client:
+            with pytest.raises(ServerError):
+                client.ready()
+
+    for list_key in ("count", "models"):
+        bad_list = {"default_model_id": None, "count": 0, "models": []}
+        bad_list.pop(list_key)
+        with SkinCancerAIClient(
+            base_url="https://api.example.org",
+            transport=httpx.MockTransport(lambda _, p=bad_list: httpx.Response(200, json=p)),
+        ) as client:
+            with pytest.raises(ServerError):
+                client.list_models()
+
+    for pred_key in ("predicted_index", "confidence", "inference_time_ms"):
+        bad_pred = _prediction_payload()
+        bad_pred.pop(pred_key)
+        with SkinCancerAIClient(
+            base_url="https://api.example.org",
+            api_key=_dummy_api_key(),
+            transport=httpx.MockTransport(lambda _, p=bad_pred: httpx.Response(200, json=p)),
+        ) as client:
+            with pytest.raises(ServerError):
+                client.predict(b"\x89PNG\r\n\x1a\nfake")
+
+
+@pytest.mark.parametrize("bad_value", [math.nan, math.inf, -math.inf, "NaN", "Infinity", "-Infinity"])
+@pytest.mark.parametrize("target", ["confidence", "inference_time_ms", "probabilities", "mean", "std"])
+def test_non_finite_floats_rejected_across_all_float_fields(bad_value: float | str, target: str) -> None:
+    if target in ("mean", "std"):
+        payload = _model_metadata_payload()
+        payload["preprocessing"][target] = [0.5, bad_value, 0.25]
+        raw_json = json.dumps(payload, allow_nan=True).encode("utf-8")
+
+        with SkinCancerAIClient(
+            base_url="https://api.example.org",
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(200, content=raw_json, headers={"content-type": "application/json"})
+            ),
+        ) as client:
+            with pytest.raises(ServerError):
+                client.get_model("mobilenet_v3_large_vit8788")
+        return
+
+    payload = _prediction_payload()
+    if target == "probabilities":
+        payload["probabilities"] = {"benign": 0.5, "malignant": bad_value}
+    else:
+        payload[target] = bad_value
+    raw_json = json.dumps(payload, allow_nan=True).encode("utf-8")
+
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        api_key=_dummy_api_key(),
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, content=raw_json, headers={"content-type": "application/json"})
+        ),
+    ) as client:
+        with pytest.raises(ServerError):
+            client.predict(b"\x89PNG\r\n\x1a\nfake")
