@@ -384,6 +384,10 @@ class Settings(BaseSettings):
                     raise RuntimeError(
                         f"API containers in {self.app_env} must set RESEARCH_ROLE_MODE=api and disable embedded workers."
                     )
+            elif target_role == "worker" and self.research_role_mode == "api":
+                raise RuntimeError(
+                    f"Worker processes in {self.app_env} cannot run with RESEARCH_ROLE_MODE=api."
+                )
             elif self.research_role_mode == "api" and self.enable_embedded_research_worker:
                 raise RuntimeError("ENABLE_EMBEDDED_RESEARCH_WORKER cannot be true when RESEARCH_ROLE_MODE=api.")
 

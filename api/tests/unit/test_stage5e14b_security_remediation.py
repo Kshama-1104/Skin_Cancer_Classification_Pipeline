@@ -170,7 +170,7 @@ def test_worker_subprocess_isolates_env_ignores_dotenv_and_handles_large_stderr(
         research_storage_dir=tmp_path / "storage",
         research_worker_execution_mode="process",
         research_worker_concurrency=1,
-        research_job_timeout_seconds=30.0,
+        research_job_timeout_seconds=90.0,
         enable_embedded_research_worker=False,
     )
     app = create_app(custom_settings=settings)

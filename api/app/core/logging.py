@@ -43,6 +43,16 @@ class SensitiveDataFilter(logging.Filter):
         return True
 
 
+class RedactingFormatter(logging.Formatter):
+    """Plain-text formatter that redacts secrets from formatted exception tracebacks and stacks."""
+
+    def formatException(self, ei: Any) -> str:
+        return redact_sensitive_text(super().formatException(ei))
+
+    def formatStack(self, stack_info: str) -> str:
+        return redact_sensitive_text(super().formatStack(stack_info))
+
+
 class StructuredJsonFormatter(logging.Formatter):
     """Render log records as single-line JSON without sensitive payload bytes."""
 
@@ -73,7 +83,7 @@ def configure_logging(level: str = "INFO", json_format: bool = False) -> logging
     if json_format:
         formatter = StructuredJsonFormatter()
     else:
-        formatter = logging.Formatter(
+        formatter = RedactingFormatter(
             fmt="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
         )

@@ -320,6 +320,7 @@ class ResearchJobManager:
                     stmt = stmt.with_for_update(skip_locked=True)
 
                 expired_jobs = list(db.scalars(stmt))
+                jobs_to_cleanup: List[ResearchJob] = []
                 for job in expired_jobs:
                     prev_wid = job.worker_id
                     prev_hb = job.heartbeat_at
@@ -369,9 +370,11 @@ class ResearchJobManager:
                     if res.rowcount == 1:
                         recovered_count += 1
                         if cleanup_ws:
-                            self._cleanup_job_inputs(job)
+                            jobs_to_cleanup.append(job)
                 if recovered_count:
                     db.commit()
+                    for job in jobs_to_cleanup:
+                        self._cleanup_job_inputs(job)
         except SQLAlchemyError as exc:
             LOGGER.warning("Lease recovery skipped due to database error: %s", exc)
         return recovered_count
@@ -561,6 +564,7 @@ class ResearchJobManager:
 
         now = _db_utcnow(db)
         job.cancel_requested = True
+        should_cleanup_inputs = False
         if job.status == "queued":
             res = db.execute(
                 update(ResearchJob)
@@ -573,8 +577,7 @@ class ResearchJobManager:
                     lease_expires_at=None,
                 )
             )
-            if res.rowcount == 1:
-                self._cleanup_job_inputs(job)
+            should_cleanup_inputs = res.rowcount == 1
         else:
             db.execute(
                 update(ResearchJob)
@@ -589,6 +592,8 @@ class ResearchJobManager:
                 except Exception:
                     pass
         db.commit()
+        if should_cleanup_inputs:
+            self._cleanup_job_inputs(job)
         db.refresh(job)
 
         with self._lock:
@@ -954,7 +959,18 @@ class ResearchJobManager:
             def _read_stdout_progress() -> None:
                 if proc is None or proc.stdout is None:
                     return
-                for raw_line in proc.stdout:
+                skip_overflow = False
+                while True:
+                    raw_line = proc.stdout.readline(4096)
+                    if not raw_line:
+                        break
+                    if skip_overflow:
+                        if raw_line.endswith("\n"):
+                            skip_overflow = False
+                        continue
+                    if len(raw_line) >= 4096 and not raw_line.endswith("\n"):
+                        skip_overflow = True
+                        continue
                     line = raw_line.strip()
                     if not line:
                         continue
@@ -971,7 +987,10 @@ class ResearchJobManager:
                 if proc is None or proc.stderr is None:
                     return
                 try:
-                    for raw_line in proc.stderr:
+                    while True:
+                        raw_line = proc.stderr.readline(4096)
+                        if not raw_line:
+                            break
                         trimmed = raw_line.strip()[:200]
                         if trimmed:
                             stderr_tail.append(trimmed)
@@ -1083,14 +1102,19 @@ class ResearchJobManager:
                     for a in out_payload.get("artifacts", [])
                 ]
                 duration_ms = round((time.perf_counter() - t0) * 1000.0, 3)
-                self._commit_completed_job(
+                committed = self._commit_completed_job(
                     job_id=job_id,
                     result_summary=out_payload["result_summary"],
                     artifacts=artifacts,
                     eval_payload_dict=out_payload.get("eval_payload"),
                     duration_ms=duration_ms,
                 )
-                clean_terminal_storage = True
+                clean_terminal_storage = committed
+                if not committed:
+                    LOGGER.error(
+                        "Exhausted DB retries committing completed job %s; preserving staged inputs for lease recovery.",
+                        job_id,
+                    )
                 return
 
             err_code = "job_execution_error"
@@ -1272,7 +1296,7 @@ class ResearchJobManager:
         artifacts: List[ArtifactWriteSpec],
         eval_payload_dict: Optional[dict],
         duration_ms: float,
-    ) -> None:
+    ) -> bool:
         """Persist completion, artifacts, and EvaluationRun atomically with transient DB retry."""
         for attempt in range(3):
             uploaded_keys: List[str] = []
@@ -1281,7 +1305,7 @@ class ResearchJobManager:
                     now = _db_utcnow(db)
                     job = db.scalar(select(ResearchJob).where(ResearchJob.id == job_id))
                     if job is None or job.status != "running" or job.worker_id != self.worker_id:
-                        return
+                        return True
                     if job.cancel_requested:
                         job.status = "cancelled"
                         job.current_stage = "cancelled"
@@ -1289,7 +1313,7 @@ class ResearchJobManager:
                         job.lease_expires_at = None
                         job.worker_pid = None
                         db.commit()
-                        return
+                        return True
 
                     self._store_artifacts(db, job=job, specs=artifacts, uploaded_keys=uploaded_keys)
                     if eval_payload_dict is not None:
@@ -1334,7 +1358,7 @@ class ResearchJobManager:
                     job.lease_expires_at = None
                     job.worker_pid = None
                     db.commit()
-                    return
+                    return True
             except OperationalError as exc:
                 for key in uploaded_keys:
                     try:
@@ -1350,6 +1374,7 @@ class ResearchJobManager:
                     except Exception:
                         pass
                 raise
+        return False
 
     def _mark_job_cancelled(self, job_id: uuid.UUID) -> None:
         try:
@@ -1395,11 +1420,12 @@ class ResearchJobManager:
                         worker_pid=None,
                     )
                 )
+                job_to_cleanup: Optional[ResearchJob] = None
                 if res.rowcount == 1:
-                    job = db.scalar(select(ResearchJob).where(ResearchJob.id == job_id))
-                    if job is not None:
-                        self._cleanup_job_inputs(job)
+                    job_to_cleanup = db.scalar(select(ResearchJob).where(ResearchJob.id == job_id))
                 db.commit()
+                if job_to_cleanup is not None:
+                    self._cleanup_job_inputs(job_to_cleanup)
         except SQLAlchemyError as exc:
             LOGGER.warning("Transient DB failure marking job %s failed: %s", job_id, exc)
 

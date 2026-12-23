@@ -232,37 +232,74 @@ class APIKeyService:
     ) -> Tuple[APIKey, str]:
         if settings.effective_require_email_verification and not user.is_verified:
             raise AuthorizationError("Account verification is required before rotating API keys.")
-        old_record = APIKeyService.get_owned_key(db, key_id=key_id, user=user)
-        now = _utcnow()
-        old_record.is_active = False
-        old_record.revoked_at = now
 
-        material = generate_api_key_material(settings)
-        new_expiry = (
-            (now + timedelta(days=expires_in_days))
-            if expires_in_days is not None
-            else old_record.expires_at
-        )
+        user_lock = _get_user_key_lock(user.id)
+        with user_lock:
+            dialect = db.bind.dialect.name if db.bind is not None else "sqlite"
+            if dialect == "postgresql":
+                db.scalar(select(User.id).where(User.id == user.id).with_for_update())
 
-        new_record = APIKey(
-            user_id=user.id,
-            name=old_record.name,
-            key_prefix=material.key_prefix,
-            key_hash=material.key_hash,
-            scopes=list(old_record.scopes),
-            is_active=True,
-            expires_at=new_expiry,
-        )
-        db.add(new_record)
-        db.flush()
-        db.refresh(new_record)
-        LOGGER.info(
-            "Rotated API key (old_key_id=%s, new_key_id=%s, user_id=%s)",
-            old_record.id,
-            new_record.id,
-            user.id,
-        )
-        return new_record, material.raw_key
+            stmt = select(APIKey).where(APIKey.id == key_id)
+            if dialect == "postgresql":
+                stmt = stmt.with_for_update()
+            old_record = db.scalar(stmt)
+            if old_record is None:
+                raise ResourceNotFoundError("API key not found.")
+            if old_record.user_id != user.id:
+                raise AuthorizationError("You do not have permission to access this API key.")
+            if not old_record.is_active or old_record.revoked_at is not None:
+                raise ConflictError("Cannot rotate a revoked or inactive API key.")
+
+            now = _utcnow()
+            old_expiry = _as_utc(old_record.expires_at)
+            if expires_in_days is not None:
+                new_expiry = now + timedelta(days=expires_in_days)
+            elif old_expiry is not None and old_expiry <= now:
+                raise ConflictError(
+                    "Cannot rotate an expired API key without specifying a new expires_in_days."
+                )
+            else:
+                new_expiry = old_expiry
+
+            validated_scopes = APIKeyService._validate_scopes_for_role(
+                list(old_record.scopes),
+                user.role,
+            )
+
+            duplicate_active = db.scalar(
+                select(APIKey.id).where(
+                    APIKey.user_id == user.id,
+                    APIKey.name == old_record.name,
+                    APIKey.is_active.is_(True),
+                    APIKey.id != old_record.id,
+                )
+            )
+            if duplicate_active is not None:
+                raise ConflictError("An active API key with this name already exists.")
+
+            old_record.is_active = False
+            old_record.revoked_at = now
+
+            material = generate_api_key_material(settings)
+            new_record = APIKey(
+                user_id=user.id,
+                name=old_record.name,
+                key_prefix=material.key_prefix,
+                key_hash=material.key_hash,
+                scopes=validated_scopes,
+                is_active=True,
+                expires_at=new_expiry,
+            )
+            db.add(new_record)
+            db.flush()
+            db.refresh(new_record)
+            LOGGER.info(
+                "Rotated API key (old_key_id=%s, new_key_id=%s, user_id=%s)",
+                old_record.id,
+                new_record.id,
+                user.id,
+            )
+            return new_record, material.raw_key
 
     @staticmethod
     def verify_presented_key(

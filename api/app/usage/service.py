@@ -41,19 +41,16 @@ class UsageService:
         inference_time_ms: Optional[float],
         usage_units: int = 1,
     ) -> None:
-        """Persist a single UsageRecord idempotently without storing image content or secrets."""
-        with session_factory() as db:
-            existing = db.scalar(
-                select(UsageRecord.id).where(
-                    UsageRecord.request_id == request_id,
-                    UsageRecord.endpoint == endpoint,
-                )
-            )
-            if existing is not None:
-                return
+        """Persist a single UsageRecord using a server-generated event ID (no image bytes or secrets).
 
+        Client-supplied X-Request-ID values are intentionally NOT used as the deduplication key,
+        preventing self-evasion or cross-user usage record suppression on colliding headers.
+        """
+        del request_id
+        event_id = str(uuid.uuid4())
+        with session_factory() as db:
             row = UsageRecord(
-                request_id=request_id,
+                request_id=event_id,
                 user_id=user_id,
                 api_key_id=api_key_id,
                 endpoint=endpoint,
@@ -70,7 +67,7 @@ class UsageService:
                 db.commit()
             except IntegrityError:
                 db.rollback()
-                LOGGER.debug("Duplicate usage record skipped (request_id=%s, endpoint=%s)", request_id, endpoint)
+                LOGGER.debug("Duplicate usage record skipped (event_id=%s, endpoint=%s)", event_id, endpoint)
 
     @staticmethod
     def list_user_records(
