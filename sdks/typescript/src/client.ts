@@ -85,6 +85,9 @@ function normalizeBaseURL(rawUrl: string): string {
   if (parsed.username || parsed.password) {
     throw new ValidationError("baseURL must not contain embedded URL credentials.");
   }
+  if (parsed.search || parsed.hash || cleaned.includes("?") || cleaned.includes("#")) {
+    throw new ValidationError("baseURL must not contain query parameters or fragments.");
+  }
   return cleaned;
 }
 
@@ -660,10 +663,7 @@ export class SkinCancerAIClient {
 
     let cleanedModelId: string | null = null;
     if (options?.modelId !== undefined) {
-      cleanedModelId = options.modelId.trim();
-      if (!cleanedModelId) {
-        throw new ValidationError("modelId cannot be blank when provided.");
-      }
+      cleanedModelId = validateModelId(options.modelId);
     }
 
     const timeoutMs = this.resolveTimeoutMs(options);

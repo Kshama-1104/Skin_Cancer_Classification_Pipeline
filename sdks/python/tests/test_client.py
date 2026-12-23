@@ -931,7 +931,7 @@ def test_canonical_optional_defaults_and_required_fields() -> None:
                 client.ready()
 
     for list_key in ("count", "models"):
-        bad_list = {"default_model_id": None, "count": 0, "models": []}
+        bad_list: dict[str, object] = {"default_model_id": None, "count": 0, "models": []}
         bad_list.pop(list_key)
         with SkinCancerAIClient(
             base_url="https://api.example.org",
@@ -986,3 +986,60 @@ def test_non_finite_floats_rejected_across_all_float_fields(bad_value: float | s
     ) as client:
         with pytest.raises(ServerError):
             client.predict(b"\x89PNG\r\n\x1a\nfake")
+
+
+@pytest.mark.parametrize("bad_url", [
+    "https://api.example.com?foo=bar",
+    "https://api.example.com#frag",
+    "https://api.example.com/v1?x=1#y",
+])
+def test_base_url_rejects_query_and_fragment(bad_url: str) -> None:
+    with pytest.raises(ValidationError):
+        SkinCancerAIClient(base_url=bad_url)
+
+
+@pytest.mark.parametrize("bad_retry_after", ["inf", "-inf", "nan", "Infinity", "-Infinity"])
+def test_non_finite_retry_after_header_ignored_without_overflow(bad_retry_after: str) -> None:
+    calls = {"count": 0}
+    sleeps: List[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(
+            429,
+            headers={"Retry-After": bad_retry_after},
+            json={"error_code": "rate_limit_exceeded", "message": "Rate limited"},
+        )
+
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        max_retries=1,
+        retry_backoff_seconds=0.25,
+        sleep_fn=sleeps.append,
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        with pytest.raises(RateLimitError) as exc_info:
+            client.health()
+
+    assert calls["count"] == 2
+    assert sleeps == [0.25]
+    assert exc_info.value.retry_after is None
+
+
+@pytest.mark.parametrize("bad_model_id", [123, ["mobilenet"], True])
+def test_predict_rejects_non_string_model_id(bad_model_id: object) -> None:
+    calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(200, json=_prediction_payload())
+
+    with SkinCancerAIClient(
+        base_url="https://api.example.org",
+        api_key=_dummy_api_key(),
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        with pytest.raises(ValidationError):
+            client.predict(b"\x89PNG\r\n\x1a\nfake", model_id=bad_model_id)  # type: ignore[arg-type]
+
+    assert calls["count"] == 0

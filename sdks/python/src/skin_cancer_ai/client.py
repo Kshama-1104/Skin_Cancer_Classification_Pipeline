@@ -5,15 +5,16 @@ from __future__ import annotations
 from contextlib import ExitStack
 import io
 import logging
+import math
 import mimetypes
 import os
 from pathlib import Path
 import time
-from typing import Any, BinaryIO, Callable, Dict, Optional, Tuple, Union
+from typing import Any, BinaryIO, Callable, Dict, Optional, Tuple, TypeVar, Union
 from urllib.parse import quote, urlparse
 
 import httpx
-from pydantic import ValidationError as PydanticValidationError
+from pydantic import BaseModel, ValidationError as PydanticValidationError
 
 from skin_cancer_ai._version import __version__
 from skin_cancer_ai.exceptions import (
@@ -51,6 +52,7 @@ _CONTENT_TYPES_BY_SUFFIX = {
 }
 
 ImageInput = Union[str, os.PathLike[str], bytes, BinaryIO]
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
 def _normalize_base_url(raw_url: str) -> str:
@@ -62,6 +64,8 @@ def _normalize_base_url(raw_url: str) -> str:
         )
     if parsed.username or parsed.password:
         raise ValidationError("base_url must not contain embedded URL credentials.")
+    if parsed.query or parsed.fragment:
+        raise ValidationError("base_url must not contain query parameters or URL fragments.")
     return cleaned
 
 
@@ -73,9 +77,12 @@ def _parse_retry_after(headers: httpx.Headers) -> Optional[int]:
     if not token:
         return None
     try:
-        return max(0, int(float(token)))
+        parsed = float(token)
     except ValueError:
         return None
+    if not math.isfinite(parsed):
+        return None
+    return max(0, int(parsed))
 
 
 def _guess_content_type(filename: str) -> str:
@@ -336,7 +343,7 @@ class SkinCancerAIClient:
             return False
         return "ready" in data and "database" in data
 
-    def _decode_json_model(self, response: httpx.Response, model_cls: Any) -> Any:
+    def _decode_json_model(self, response: httpx.Response, model_cls: type[_ModelT]) -> _ModelT:
         try:
             payload = response.json()
         except ValueError as exc:
@@ -424,8 +431,8 @@ class SkinCancerAIClient:
                 raise ValidationError("Image file is empty.")
             resolved_name = filename or path.name
             resolved_ct = content_type or _guess_content_type(resolved_name)
-            stream = stack.enter_context(path.open("rb"))
-            return resolved_name, stream, resolved_ct
+            file_stream = stack.enter_context(path.open("rb"))
+            return resolved_name, file_stream, resolved_ct
 
         if isinstance(image, (bytes, bytearray)):
             raw = bytes(image)
@@ -433,9 +440,9 @@ class SkinCancerAIClient:
                 raise ValidationError("Image bytes payload must not be empty.")
             resolved_name = filename or "lesion.png"
             resolved_ct = content_type or _guess_content_type(resolved_name)
-            stream = io.BytesIO(raw)
-            stack.enter_context(stream)
-            return resolved_name, stream, resolved_ct
+            bytes_stream = io.BytesIO(raw)
+            stack.enter_context(bytes_stream)
+            return resolved_name, bytes_stream, resolved_ct
 
         if hasattr(image, "read") and callable(image.read):
             inferred_name = getattr(image, "name", None)
@@ -471,6 +478,8 @@ class SkinCancerAIClient:
 
         cleaned_model_id: Optional[str] = None
         if model_id is not None:
+            if not isinstance(model_id, str):
+                raise ValidationError("model_id must be a non-empty string.")
             cleaned_model_id = model_id.strip()
             if not cleaned_model_id:
                 raise ValidationError("model_id cannot be blank when provided.")

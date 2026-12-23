@@ -270,11 +270,7 @@ public final class SkinCancerAIClient implements AutoCloseable {
     if (modelId == null) {
       return null;
     }
-    String cleaned = modelId.trim();
-    if (cleaned.isEmpty()) {
-      throw new ValidationException("modelId cannot be blank when provided.");
-    }
-    return cleaned;
+    return UrlEncoding.validateModelId(modelId);
   }
 
   private PredictionResponse executePredictPost(MultipartBodyPublisher multipart) {

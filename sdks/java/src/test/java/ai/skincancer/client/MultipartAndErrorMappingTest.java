@@ -170,6 +170,20 @@ class MultipartAndErrorMappingTest {
       assertThrows(
           ValidationException.class,
           () -> client.predict(new byte[] {1, 2}, "a.png", null, "   "));
+      Path validFile = tempDir.resolve("valid.png");
+      Files.write(validFile, new byte[] {1, 2, 3});
+      for (String badModelId :
+          List.of("bad\nmodel", "bad\r\nmodel", "bad\tmodel", "bad\u0000model", ".", "..", "a/b", "a\\b", "a?b", "a#b")) {
+        assertThrows(
+            ValidationException.class,
+            () -> client.predict(new byte[] {1, 2}, "a.png", null, badModelId));
+        assertThrows(
+            ValidationException.class,
+            () -> client.predict(validFile, badModelId));
+        assertThrows(
+            ValidationException.class,
+            () -> client.predict(new ByteArrayInputStream(new byte[] {1, 2}), "a.png", "image/png", badModelId));
+      }
     }
   }
 

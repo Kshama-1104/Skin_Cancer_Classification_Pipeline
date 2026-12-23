@@ -194,6 +194,18 @@ class SkinCancerAIClientTest {
         () -> SkinCancerAIClient.builder().baseUrl("https://user:pass@api.example.com").build());
     assertThrows(
         ValidationException.class,
+        () -> SkinCancerAIClient.builder().baseUrl("https://api.example.com?a=1").build());
+    assertThrows(
+        ValidationException.class,
+        () -> SkinCancerAIClient.builder().baseUrl("https://api.example.com?").build());
+    assertThrows(
+        ValidationException.class,
+        () -> SkinCancerAIClient.builder().baseUrl("https://api.example.com#frag").build());
+    assertThrows(
+        ValidationException.class,
+        () -> SkinCancerAIClient.builder().baseUrl("https://api.example.com#").build());
+    assertThrows(
+        ValidationException.class,
         () ->
             SkinCancerAIClient.builder()
                 .baseUrl("https://api.example.com")
@@ -474,7 +486,7 @@ class SkinCancerAIClientTest {
                         "{\"error_code\":\"model_unavailable\",\"message\":\"Busy\"}");
                 case 2 -> {
                   try {
-                    Thread.sleep(300);
+                    Thread.sleep(700);
                   } catch (InterruptedException ignored) {
                     Thread.currentThread().interrupt();
                   }
@@ -488,7 +500,7 @@ class SkinCancerAIClientTest {
         SkinCancerAIClient.builder()
             .baseUrl(baseUrl)
             .apiKey(dummyApiKey())
-            .requestTimeout(Duration.ofMillis(80))
+            .requestTimeout(Duration.ofSeconds(5))
             .maxRetries(3)
             .sleeper(d -> {})
             .build()) {
@@ -505,12 +517,21 @@ class SkinCancerAIClientTest {
           ServerException.class,
           () -> client.predict(new byte[] {1, 2, 3}, "sample.png"));
       assertEquals(1, calls.get());
+    }
 
+    try (SkinCancerAIClient timeoutClient =
+        SkinCancerAIClient.builder()
+            .baseUrl(baseUrl)
+            .apiKey(dummyApiKey())
+            .requestTimeout(Duration.ofMillis(200))
+            .maxRetries(3)
+            .sleeper(d -> {})
+            .build()) {
       mode.set(2);
       calls.set(0);
       assertThrows(
           ApiTimeoutException.class,
-          () -> client.predict(new byte[] {1, 2, 3}, "sample.png"));
+          () -> timeoutClient.predict(new byte[] {1, 2, 3}, "sample.png"));
       assertEquals(1, calls.get());
     }
 
@@ -540,7 +561,7 @@ class SkinCancerAIClientTest {
               int n = timeoutCalls.incrementAndGet();
               if (n == 1) {
                 try {
-                  Thread.sleep(250);
+                  Thread.sleep(700);
                 } catch (InterruptedException ignored) {
                   Thread.currentThread().interrupt();
                 }
@@ -551,7 +572,7 @@ class SkinCancerAIClientTest {
     try (SkinCancerAIClient retryTimeoutClient =
         SkinCancerAIClient.builder()
             .baseUrl(slowUrl)
-            .requestTimeout(Duration.ofMillis(90))
+            .requestTimeout(Duration.ofMillis(200))
             .maxRetries(1)
             .sleeper(d -> {})
             .build()) {
@@ -639,6 +660,7 @@ class SkinCancerAIClientTest {
             "{\"status\":null,\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"2026-12-17T10:00:00Z\"}",
             "{\"status\":123,\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"2026-12-17T10:00:00Z\"}",
             "{\"status\":\"ok\",\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"not-iso\"}",
+            "{\"status\":\"ok\",\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"2026-12-17T10:00:00\"}",
             "not-json");
 
     AtomicInteger idx = new AtomicInteger();
@@ -650,6 +672,23 @@ class SkinCancerAIClientTest {
       for (int i = 0; i < invalidPayloads.size(); i++) {
         assertThrows(ServerException.class, client::health);
       }
+    }
+
+    String offsetTsUrl =
+        startServer(
+            exchange ->
+                sendJson(
+                    exchange,
+                    200,
+                    exchange.getRequestURI().getPath().equals("/health")
+                        ? "{\"status\":\"ok\",\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"2026-12-17T10:00:00+00:00\"}"
+                        : readyJson(true).replace("2026-12-17T10:00:00Z", "2026-12-17T15:30:00+05:30")));
+    try (SkinCancerAIClient offsetClient =
+        SkinCancerAIClient.builder().baseUrl(offsetTsUrl).maxRetries(0).build()) {
+      assertEquals(
+          java.time.Instant.parse("2026-12-17T10:00:00Z"), offsetClient.health().timestamp());
+      assertEquals(
+          java.time.Instant.parse("2026-12-17T10:00:00Z"), offsetClient.ready().timestamp());
     }
 
     List<String> invalidReadyOrModel =
