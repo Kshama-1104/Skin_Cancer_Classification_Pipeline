@@ -117,4 +117,5 @@ jobs:
             echo "::error::NPM_TOKEN secret is not configured in GitHub Environment 'npm'."
             exit 1
           fi
-          npm publish "$TGZ" --access public --provenance
+          gzip -t "./$TGZ"
+          npm publish "./$TGZ" --access public --provenance
