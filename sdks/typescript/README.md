@@ -1,6 +1,6 @@
 # Skin Cancer Classification AI TypeScript SDK
 
-> **Release Status:** `skin-cancer-ai` `1.0.0` (General Availability candidate, targeting API `1.2.6`). Package publication to npm is pending final release authorization; until published, install locally from the directory or built tarball.
+> **Release Status:** `skin-cancer-ai` `1.0.0` is **publicly available on npm** ([`npmjs.com/package/skin-cancer-ai`](https://www.npmjs.com/package/skin-cancer-ai)), targeting API `1.2.6`, licensed under Apache-2.0, and published with GitHub Actions Sigstore provenance.
 
 > **Research-Only Notice:** All endpoints serve academic research and educational workflows only. Responses are **not** certified clinical diagnoses.
 
@@ -17,7 +17,15 @@
 
 ## Installation
 
-### Local Installation (Available Now)
+### npm Installation
+
+```bash
+npm install skin-cancer-ai@1.0.0
+```
+
+Package page: [https://www.npmjs.com/package/skin-cancer-ai](https://www.npmjs.com/package/skin-cancer-ai)
+
+### Local Installation *(Contributors / Development)*
 
 ```bash
 # Install directly from the local SDK directory
@@ -25,12 +33,6 @@ npm install ./sdks/typescript
 
 # Or pack locally and install from the generated tarball
 cd sdks/typescript && npm run build && npm pack
-```
-
-### npm Installation *(Once Published)*
-
-```bash
-npm install skin-cancer-ai@1.0.0
 ```
 
 ---
@@ -138,7 +140,7 @@ All SDK errors extend `SkinCancerAIError` and include `statusCode`, `errorCode`,
 
 [`examples/basicUsage.ts`](examples/basicUsage.ts) demonstrates CLI usage (`<image_path> [model_id]`), calling public endpoints without requiring `SKIN_CANCER_API_KEY`, gracefully skipping `predict()` when the key is unset, and structured error handling.
 
-When integrating from an external consumer project installed from the local package or tarball, import from `"skin-cancer-ai"` and `"skin-cancer-ai/node"`:
+When integrating from an external consumer project installed from npm (or from a local build), import from `"skin-cancer-ai"` and `"skin-cancer-ai/node"`:
 
 ```bash
 # Public endpoints only (no API key required)
