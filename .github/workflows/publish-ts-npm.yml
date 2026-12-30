@@ -7,7 +7,7 @@ on:
         description: "Explicit Git commit SHA or ref to build and publish to npm"
         required: true
         type: string
-        default: "d8d3e7c52a29c43655ecd14d2293b1fff48c68f5"
+        default: "b472a30b1d9013698a1b6187c8cfa83942565e4a"
 
 permissions: {}
 
@@ -62,9 +62,10 @@ jobs:
           npm pack --pack-destination out
           TGZ="out/${EXPECTED_PACKAGE}-${EXPECTED_VERSION}.tgz"
           test -f "$TGZ"
-          tar -tzf "$TGZ" | grep -qx "package/LICENSE"
-          tar -tzf "$TGZ" | grep -qx "package/NOTICE"
-          tar -tzf "$TGZ" | grep -qx "package/README.md"
+          tar -tzf "$TGZ" > out/tar-contents.txt
+          grep -Fxq "package/LICENSE" out/tar-contents.txt
+          grep -Fxq "package/NOTICE" out/tar-contents.txt
+          grep -Fxq "package/README.md" out/tar-contents.txt
           TGZ_SHA="$(sha256sum "$TGZ" | awk '{print $1}')"
           echo "Packed $TGZ sha256=$TGZ_SHA"
           echo "tgz_sha256=$TGZ_SHA" >> "$GITHUB_OUTPUT"
