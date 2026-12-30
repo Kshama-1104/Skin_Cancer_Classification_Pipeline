@@ -1,6 +1,6 @@
 # Skin Cancer Classification AI Python SDK
 
-> **Pre-Release Notice:** This SDK (`skin-cancer-ai` `0.1.0`) is currently **pre-release / unpublished** and is not yet available on public PyPI. Wait for explicit publication authorization before expecting `pip install skin-cancer-ai` from PyPI; until then, install locally from the repository wheel or editable source directory.
+> **Release Status:** `skin-cancer-ai` `1.0.0` (General Availability candidate, targeting API `1.2.6`). Package publication to PyPI is pending final release authorization; until published, install locally from the wheel or editable source directory.
 
 > **Research-Only Notice:** All endpoints serve academic research and educational workflows only. Responses are **not** certified clinical diagnoses.
 
@@ -16,21 +16,20 @@
 
 ## Installation
 
-### Local Pre-Release Installation (Available Now)
+### Local Installation (Available Now)
 
 ```bash
 # Editable install from the repository root
 pip install -e ./sdks/python
 
 # Or install from a locally built wheel (after building locally)
-pip install ./sdks/python/dist/skin_cancer_ai-0.1.0-py3-none-any.whl
+pip install ./sdks/python/dist/skin_cancer_ai-1.0.0-py3-none-any.whl
 ```
 
-### Future PyPI Installation *(Pre-Release — Not Yet Published)*
+### PyPI Installation *(Once Published)*
 
 ```bash
-# Will be available ONLY after future authorized PyPI publication:
-pip install skin-cancer-ai
+pip install skin-cancer-ai==1.0.0
 ```
 
 ---

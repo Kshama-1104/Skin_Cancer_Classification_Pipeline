@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "skin-cancer-ai"
-version = "0.1.0"
-description = "Official pre-release Python SDK for the Skin Cancer Classification AI Platform API."
+version = "1.0.0"
+description = "Official Python SDK for the Skin Cancer Classification AI Platform API (v1.2.6)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -21,7 +21,7 @@ keywords = [
   "dermatology-ai",
 ]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",

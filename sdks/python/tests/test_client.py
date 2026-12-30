@@ -77,7 +77,9 @@ def _model_metadata_payload() -> dict:
             "normalize_mode": "imagenet",
             "mean": [0.485, 0.456, 0.406],
             "std": [0.229, 0.224, 0.225],
-            "description": "RGB conversion, shorter-edge resize 256, center crop 224x224.",
+            "description": (
+                "RGB conversion, shorter-edge resize 256, center crop 224x224."
+            ),
         },
         "artifact_verification_status": "verified",
         "availability_status": "available",
@@ -86,7 +88,9 @@ def _model_metadata_payload() -> dict:
             "source_reference": "final_vit_pytorch.pt",
             "backend": "pytorch_state_dict",
             "version": "1.0.0",
-            "sha256_checksum": "5768d0cc2816a752db522cbae0216f22b48907f0c521004efc3c274a023b0589",
+            "sha256_checksum": (
+                "5768d0cc2816a752db522cbae0216f22b48907f0c521004efc3c274a023b0589"
+            ),
             "sha256_verified": True,
             "label_mapping_verified": True,
             "notes": "Verified 312-key MobileNetV3Large state_dict.",
@@ -111,7 +115,9 @@ def _prediction_payload() -> dict:
     }
 
 
-def _parse_multipart_part(request: httpx.Request, field_name: str) -> tuple[str | None, bytes]:
+def _parse_multipart_part(
+    request: httpx.Request, field_name: str
+) -> tuple[str | None, bytes]:
     """Decode multipart/form-data body deterministically for assertion checks."""
     content_type = request.headers.get("content-type", "")
     assert "multipart/form-data" in content_type
@@ -129,7 +135,9 @@ def _parse_multipart_part(request: httpx.Request, field_name: str) -> tuple[str 
     raise AssertionError(f"Multipart field {field_name!r} not found in request body.")
 
 
-def test_client_initialization_and_custom_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_client_initialization_and_custom_base_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.delenv(ENV_BASE_URL, raising=False)
     monkeypatch.delenv(ENV_API_KEY, raising=False)
 
@@ -149,7 +157,9 @@ def test_client_initialization_and_custom_base_url(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv(ENV_BASE_URL, "https://staging-api.example.org///")
     monkeypatch.setenv(ENV_API_KEY, dummy_key)
 
-    with SkinCancerAIClient(transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with SkinCancerAIClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200))
+    ) as client:
         assert client.base_url == "https://staging-api.example.org"
         assert dummy_key not in repr(client)
         assert "[REDACTED]" in repr(client)
@@ -160,7 +170,9 @@ def test_api_key_header_behavior_only_on_predict() -> None:
     dummy_key = _dummy_api_key()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen_headers.append((request.method, request.url.path, request.headers.get("authorization")))
+        seen_headers.append(
+            (request.method, request.url.path, request.headers.get("authorization"))
+        )
         if request.url.path == "/health":
             return httpx.Response(200, json=_health_payload())
         if request.url.path == "/ready":
@@ -168,7 +180,11 @@ def test_api_key_header_behavior_only_on_predict() -> None:
         if request.url.path == "/api/v1/models":
             return httpx.Response(
                 200,
-                json={"default_model_id": "mobilenet_v3_large_vit8788", "count": 1, "models": [_model_metadata_payload()]},
+                json={
+                    "default_model_id": "mobilenet_v3_large_vit8788",
+                    "count": 1,
+                    "models": [_model_metadata_payload()],
+                },
             )
         if request.url.path == "/api/v1/predict":
             return httpx.Response(200, json=_prediction_payload())
@@ -239,13 +255,21 @@ def test_list_and_get_model_metadata() -> None:
         if request.url.path == "/api/v1/models":
             return httpx.Response(
                 200,
-                json={"default_model_id": "mobilenet_v3_large_vit8788", "count": 1, "models": [_model_metadata_payload()]},
+                json={
+                    "default_model_id": "mobilenet_v3_large_vit8788",
+                    "count": 1,
+                    "models": [_model_metadata_payload()],
+                },
             )
         if request.url.path == "/api/v1/models/mobilenet_v3_large_vit8788":
             return httpx.Response(200, json=_model_metadata_payload())
         return httpx.Response(
             404,
-            json={"error_code": "unknown_model", "message": "Model 'missing' is not registered.", "request_id": "r-404"},
+            json={
+                "error_code": "unknown_model",
+                "message": "Model 'missing' is not registered.",
+                "request_id": "r-404",
+            },
         )
 
     with SkinCancerAIClient(
@@ -312,7 +336,9 @@ def test_multipart_prediction_upload_variants_and_file_cleanup(tmp_path: Path) -
         assert res_path.predicted_label == "benign"
         assert res_path.probabilities == {"benign": 0.912345, "malignant": 0.087655}
 
-        res_bytes = client.predict(sample_bytes, model_id="mobilenet_v3_large_vit8788", filename="custom.webp")
+        res_bytes = client.predict(
+            sample_bytes, model_id="mobilenet_v3_large_vit8788", filename="custom.webp"
+        )
         assert res_bytes.model_id == "mobilenet_v3_large_vit8788"
 
         caller_stream = io.BytesIO(sample_bytes)
@@ -375,7 +401,9 @@ def test_http_error_mapping_preserves_metadata(
     assert err.detail == "Safe detail info."  # type: ignore[attr-defined]
 
 
-def test_local_prediction_validation_rejects_empty_and_missing_inputs(tmp_path: Path) -> None:
+def test_local_prediction_validation_rejects_empty_and_missing_inputs(
+    tmp_path: Path,
+) -> None:
     empty_file = tmp_path / "empty.png"
     empty_file.write_bytes(b"")
 
@@ -404,7 +432,11 @@ def test_get_rate_limit_retries_respects_retry_after_and_bounds() -> None:
             return httpx.Response(
                 429,
                 headers={"Retry-After": "4"},
-                json={"error_code": "rate_limit_exceeded", "message": "Slow down", "request_id": "req-rl"},
+                json={
+                    "error_code": "rate_limit_exceeded",
+                    "message": "Slow down",
+                    "request_id": "req-rl",
+                },
             )
         return httpx.Response(200, json=_health_payload())
 
@@ -421,7 +453,7 @@ def test_get_rate_limit_retries_respects_retry_after_and_bounds() -> None:
     assert attempts["count"] == 3
     assert sleeps == [4.0, 4.0]
 
-    # When retries exhaust on persistent 429, raise RateLimitError with retry_after preserved.
+    # When retries exhaust on persistent 429, raise RateLimitError with retry_after.
     exhausted_sleeps: List[float] = []
     exhausted_calls = {"count": 0}
 
@@ -430,7 +462,11 @@ def test_get_rate_limit_retries_respects_retry_after_and_bounds() -> None:
         return httpx.Response(
             429,
             headers={"Retry-After": "12"},
-            json={"error_code": "rate_limit_exceeded", "message": "Rate limited", "request_id": "req-429"},
+            json={
+                "error_code": "rate_limit_exceeded",
+                "message": "Rate limited",
+                "request_id": "req-429",
+            },
         )
 
     with SkinCancerAIClient(
@@ -451,7 +487,11 @@ def test_get_rate_limit_retries_respects_retry_after_and_bounds() -> None:
 
 def test_predict_never_retries_on_429_5xx_timeout_or_connection_error() -> None:
     for exc_or_resp in (
-        httpx.Response(429, headers={"Retry-After": "7"}, json={"error_code": "rate_limit_exceeded", "message": "429"}),
+        httpx.Response(
+            429,
+            headers={"Retry-After": "7"},
+            json={"error_code": "rate_limit_exceeded", "message": "429"},
+        ),
         httpx.Response(503, json={"error_code": "model_unavailable", "message": "503"}),
         httpx.ConnectError("connection refused"),
         httpx.ReadTimeout("read timed out"),
@@ -459,7 +499,9 @@ def test_predict_never_retries_on_429_5xx_timeout_or_connection_error() -> None:
         calls = {"count": 0}
         sleeps: List[float] = []
 
-        def handler(request: httpx.Request, item=exc_or_resp, counter=calls) -> httpx.Response:
+        def handler(
+            request: httpx.Request, item=exc_or_resp, counter=calls
+        ) -> httpx.Response:
             counter["count"] += 1
             if isinstance(item, Exception):
                 raise item
@@ -472,7 +514,9 @@ def test_predict_never_retries_on_429_5xx_timeout_or_connection_error() -> None:
             sleep_fn=sleeps.append,
             transport=httpx.MockTransport(handler),
         ) as client:
-            with pytest.raises((RateLimitError, ServerError, APIConnectionError, APITimeoutError)):
+            with pytest.raises(
+                (RateLimitError, ServerError, APIConnectionError, APITimeoutError)
+            ):
                 client.predict(b"\x89PNG\r\n\x1a\nfake")
 
         assert calls["count"] == 1
@@ -524,7 +568,9 @@ def test_get_connection_failure_timeout_and_retry_limits() -> None:
 def test_context_manager_and_explicit_cleanup() -> None:
     client = SkinCancerAIClient(
         base_url="https://api.example.org",
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_health_payload())),
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json=_health_payload())
+        ),
     )
     with client as ctx:
         assert ctx is client
@@ -538,10 +584,14 @@ def test_context_manager_and_explicit_cleanup() -> None:
     # Caller-managed httpx.Client stays open after SkinCancerAIClient closes.
     external = httpx.Client(
         base_url="https://api.example.org",
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_health_payload())),
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json=_health_payload())
+        ),
     )
     try:
-        managed = SkinCancerAIClient(base_url="https://api.example.org", http_client=external)
+        managed = SkinCancerAIClient(
+            base_url="https://api.example.org", http_client=external
+        )
         managed.close()
         assert managed.is_closed is True
         assert external.is_closed is False
@@ -549,14 +599,19 @@ def test_context_manager_and_explicit_cleanup() -> None:
         external.close()
 
 
-def test_secret_redaction_in_errors_repr_and_logs(caplog: pytest.LogCaptureFixture) -> None:
+def test_secret_redaction_in_errors_repr_and_logs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     dummy_key = _dummy_api_key()
     calls = {"count": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls["count"] += 1
         if request.url.path == "/health":
-            return httpx.Response(503, json={"error_code": "service_unavailable", "message": "Temporary 503"})
+            return httpx.Response(
+                503,
+                json={"error_code": "service_unavailable", "message": "Temporary 503"},
+            )
         return httpx.Response(
             401,
             json={
@@ -641,7 +696,7 @@ def test_get_model_rejects_invalid_model_ids(invalid_id: str) -> None:
     assert calls["count"] == 0
 
 
-def test_runtime_response_validation_rejects_malformed_and_preserves_nullable_and_extra() -> None:
+def test_runtime_response_validation_rejects_malformed_and_preserves_extra() -> None:
     def _call_health(payload: dict) -> HealthResponse:
         with SkinCancerAIClient(
             base_url="https://api.example.org",
@@ -687,7 +742,9 @@ def test_runtime_response_validation_rejects_malformed_and_preserves_nullable_an
         with SkinCancerAIClient(
             base_url="https://api.example.org",
             transport=httpx.MockTransport(
-                lambda _: httpx.Response(200, json={**_ready_payload(), "verified_models_count": "NaN"})
+                lambda _: httpx.Response(
+                    200, json={**_ready_payload(), "verified_models_count": "NaN"}
+                )
             ),
         ) as c:
             c.ready()
@@ -770,7 +827,9 @@ def test_runtime_response_validation_rejects_malformed_and_preserves_nullable_an
         (lambda d: d["preprocessing"].__setitem__("image_size", -4),),
     ],
 )
-def test_model_metadata_rejects_non_positive_numeric_bounds(mutator: Callable[[dict], None]) -> None:
+def test_model_metadata_rejects_non_positive_numeric_bounds(
+    mutator: Callable[[dict], None],
+) -> None:
     payload = _model_metadata_payload()
     mutator(payload)
 
@@ -813,7 +872,9 @@ def test_list_models_and_ready_numeric_lower_bounds() -> None:
     with SkinCancerAIClient(
         base_url="https://api.example.org",
         transport=httpx.MockTransport(
-            lambda _: httpx.Response(200, json={**_ready_payload(ready=False), "verified_models_count": -1})
+            lambda _: httpx.Response(
+                200, json={**_ready_payload(ready=False), "verified_models_count": -1}
+            )
         ),
     ) as client:
         with pytest.raises(ServerError):
@@ -881,7 +942,9 @@ def test_canonical_optional_defaults_and_required_fields() -> None:
 
     with SkinCancerAIClient(
         base_url="https://api.example.org",
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=omitted_defaults_payload)),
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json=omitted_defaults_payload)
+        ),
     ) as client:
         meta = client.get_model("mobilenet_v3_large_vit8788")
         assert meta.is_default is False
@@ -896,7 +959,9 @@ def test_canonical_optional_defaults_and_required_fields() -> None:
         mutator(bad_payload)
         with SkinCancerAIClient(
             base_url="https://api.example.org",
-            transport=httpx.MockTransport(lambda _, p=bad_payload: httpx.Response(200, json=p)),
+            transport=httpx.MockTransport(
+                lambda _, p=bad_payload: httpx.Response(200, json=p)
+            ),
         ) as client:
             with pytest.raises(ServerError):
                 client.get_model("mobilenet_v3_large_vit8788")
@@ -915,7 +980,9 @@ def test_canonical_optional_defaults_and_required_fields() -> None:
         mutator(missing_payload)
         with SkinCancerAIClient(
             base_url="https://api.example.org",
-            transport=httpx.MockTransport(lambda _, p=missing_payload: httpx.Response(200, json=p)),
+            transport=httpx.MockTransport(
+                lambda _, p=missing_payload: httpx.Response(200, json=p)
+            ),
         ) as client:
             with pytest.raises(ServerError):
                 client.get_model("mobilenet_v3_large_vit8788")
@@ -925,17 +992,25 @@ def test_canonical_optional_defaults_and_required_fields() -> None:
         bad_ready.pop(ready_key)
         with SkinCancerAIClient(
             base_url="https://api.example.org",
-            transport=httpx.MockTransport(lambda _, p=bad_ready: httpx.Response(200, json=p)),
+            transport=httpx.MockTransport(
+                lambda _, p=bad_ready: httpx.Response(200, json=p)
+            ),
         ) as client:
             with pytest.raises(ServerError):
                 client.ready()
 
     for list_key in ("count", "models"):
-        bad_list: dict[str, object] = {"default_model_id": None, "count": 0, "models": []}
+        bad_list: dict[str, object] = {
+            "default_model_id": None,
+            "count": 0,
+            "models": [],
+        }
         bad_list.pop(list_key)
         with SkinCancerAIClient(
             base_url="https://api.example.org",
-            transport=httpx.MockTransport(lambda _, p=bad_list: httpx.Response(200, json=p)),
+            transport=httpx.MockTransport(
+                lambda _, p=bad_list: httpx.Response(200, json=p)
+            ),
         ) as client:
             with pytest.raises(ServerError):
                 client.list_models()
@@ -946,15 +1021,23 @@ def test_canonical_optional_defaults_and_required_fields() -> None:
         with SkinCancerAIClient(
             base_url="https://api.example.org",
             api_key=_dummy_api_key(),
-            transport=httpx.MockTransport(lambda _, p=bad_pred: httpx.Response(200, json=p)),
+            transport=httpx.MockTransport(
+                lambda _, p=bad_pred: httpx.Response(200, json=p)
+            ),
         ) as client:
             with pytest.raises(ServerError):
                 client.predict(b"\x89PNG\r\n\x1a\nfake")
 
 
-@pytest.mark.parametrize("bad_value", [math.nan, math.inf, -math.inf, "NaN", "Infinity", "-Infinity"])
-@pytest.mark.parametrize("target", ["confidence", "inference_time_ms", "probabilities", "mean", "std"])
-def test_non_finite_floats_rejected_across_all_float_fields(bad_value: float | str, target: str) -> None:
+@pytest.mark.parametrize(
+    "bad_value", [math.nan, math.inf, -math.inf, "NaN", "Infinity", "-Infinity"]
+)
+@pytest.mark.parametrize(
+    "target", ["confidence", "inference_time_ms", "probabilities", "mean", "std"]
+)
+def test_non_finite_floats_rejected_across_all_float_fields(
+    bad_value: float | str, target: str
+) -> None:
     if target in ("mean", "std"):
         payload = _model_metadata_payload()
         payload["preprocessing"][target] = [0.5, bad_value, 0.25]
@@ -963,7 +1046,9 @@ def test_non_finite_floats_rejected_across_all_float_fields(bad_value: float | s
         with SkinCancerAIClient(
             base_url="https://api.example.org",
             transport=httpx.MockTransport(
-                lambda _: httpx.Response(200, content=raw_json, headers={"content-type": "application/json"})
+                lambda _: httpx.Response(
+                    200, content=raw_json, headers={"content-type": "application/json"}
+                )
             ),
         ) as client:
             with pytest.raises(ServerError):
@@ -981,25 +1066,34 @@ def test_non_finite_floats_rejected_across_all_float_fields(bad_value: float | s
         base_url="https://api.example.org",
         api_key=_dummy_api_key(),
         transport=httpx.MockTransport(
-            lambda _: httpx.Response(200, content=raw_json, headers={"content-type": "application/json"})
+            lambda _: httpx.Response(
+                200, content=raw_json, headers={"content-type": "application/json"}
+            )
         ),
     ) as client:
         with pytest.raises(ServerError):
             client.predict(b"\x89PNG\r\n\x1a\nfake")
 
 
-@pytest.mark.parametrize("bad_url", [
-    "https://api.example.com?foo=bar",
-    "https://api.example.com#frag",
-    "https://api.example.com/v1?x=1#y",
-])
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "https://api.example.com?foo=bar",
+        "https://api.example.com#frag",
+        "https://api.example.com/v1?x=1#y",
+    ],
+)
 def test_base_url_rejects_query_and_fragment(bad_url: str) -> None:
     with pytest.raises(ValidationError):
         SkinCancerAIClient(base_url=bad_url)
 
 
-@pytest.mark.parametrize("bad_retry_after", ["inf", "-inf", "nan", "Infinity", "-Infinity"])
-def test_non_finite_retry_after_header_ignored_without_overflow(bad_retry_after: str) -> None:
+@pytest.mark.parametrize(
+    "bad_retry_after", ["inf", "-inf", "nan", "Infinity", "-Infinity"]
+)
+def test_non_finite_retry_after_header_ignored_without_overflow(
+    bad_retry_after: str,
+) -> None:
     calls = {"count": 0}
     sleeps: List[float] = []
 

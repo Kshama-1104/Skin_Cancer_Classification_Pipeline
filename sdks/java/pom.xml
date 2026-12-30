@@ -3,13 +3,13 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>ai.skincancer</groupId>
+  <groupId>io.github.kshama-1104</groupId>
   <artifactId>skin-cancer-ai</artifactId>
-  <version>0.1.0</version>
+  <version>1.0.0</version>
   <packaging>jar</packaging>
 
   <name>Skin Cancer Classification AI Java SDK</name>
-  <description>Official pre-release Java 17+ SDK for the Skin Cancer Classification AI Platform API.</description>
+  <description>Official Java 17+ SDK for the Skin Cancer Classification AI Platform API (v1.2.6).</description>
   <url>https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline</url>
 
   <licenses>
@@ -41,6 +41,7 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.build.outputTimestamp>2026-12-30T17:45:00Z</project.build.outputTimestamp>
     <maven.compiler.release>17</maven.compiler.release>
     <jackson.version>2.18.13</jackson.version>
     <junit.version>5.11.4</junit.version>

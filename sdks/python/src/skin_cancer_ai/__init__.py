@@ -1,4 +1,4 @@
-"""Official pre-release Python SDK for the Skin Cancer Classification AI Platform API."""
+"""Official Python SDK for the Skin Cancer Classification AI Platform API (v1.2.6)."""
 
 from __future__ import annotations
 

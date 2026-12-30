@@ -1,5 +1,5 @@
 /**
- * Official pre-release TypeScript/JavaScript SDK for the Skin Cancer Classification AI Platform API.
+ * Official TypeScript/JavaScript SDK for the Skin Cancer Classification AI Platform API (v1.2.6).
  */
 
 export { ENV_API_KEY, ENV_BASE_URL, SkinCancerAIClient } from "./client.js";

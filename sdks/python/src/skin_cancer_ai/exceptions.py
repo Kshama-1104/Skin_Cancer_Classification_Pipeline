@@ -74,7 +74,7 @@ class AuthenticationError(SkinCancerAIError):
 
 
 class ValidationError(SkinCancerAIError):
-    """Raised on client validation errors (400, 413, 415, 422) or invalid local inputs."""
+    """Raised on client validation errors (400, 413, 415, 422) or bad inputs."""
 
 
 class NotFoundError(SkinCancerAIError):

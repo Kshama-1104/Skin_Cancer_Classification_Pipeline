@@ -1,12 +1,12 @@
 {
   "name": "skin-cancer-ai",
-  "version": "0.1.0",
-  "description": "Official pre-release TypeScript/JavaScript SDK for the Skin Cancer Classification AI Platform API.",
+  "version": "1.0.0",
+  "description": "Official TypeScript/JavaScript SDK for the Skin Cancer Classification AI Platform API (v1.2.6).",
   "license": "Apache-2.0",
   "author": "Kshama Mishra",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline.git",
+    "url": "git+https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline.git",
     "directory": "sdks/typescript"
   },
   "homepage": "https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline",

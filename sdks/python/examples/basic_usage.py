@@ -1,4 +1,4 @@
-"""Pre-release example script for the Skin Cancer Classification AI Python SDK.
+"""Example script for the Skin Cancer Classification AI Python SDK (1.0.0, API 1.2.6).
 
 Configure via environment variables before running (never hardcode real API keys):
     export SKIN_CANCER_API_BASE_URL="https://api.example.com"
