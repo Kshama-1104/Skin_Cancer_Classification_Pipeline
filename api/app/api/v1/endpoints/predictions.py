@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from sqlalchemy.exc import SQLAlchemyError
 
 from api.app.api_keys.dependencies import AuthenticatedAPIKeyContext, require_api_key
 from api.app.auth.rate_limit import extract_client_ip, get_rate_limiter, rate_limit_predict_ip
@@ -15,7 +16,7 @@ from api.app.core.exceptions import (
     UnknownModelError,
     UploadTooLargeError,
 )
-from api.app.core.logging import get_logger
+from api.app.core.logging import get_logger, redact_sensitive_text
 from api.app.dependencies.model_dependencies import (
     get_app_settings,
     get_image_service,
@@ -142,15 +143,23 @@ async def predict_image(
         raise
     finally:
         if auth_ctx.authenticated and auth_ctx.user is not None:
-            UsageService.record_request(
-                request.app.state.session_factory,
-                request_id=request_id,
-                user_id=auth_ctx.user.id,
-                api_key_id=auth_ctx.api_key.id if auth_ctx.api_key else None,
-                endpoint=request.url.path,
-                model_id=resolved_model_id,
-                http_method=request.method,
-                response_status=response_status,
-                inference_time_ms=inference_ms,
-                usage_units=1,
-            )
+            try:
+                UsageService.record_request(
+                    request.app.state.session_factory,
+                    request_id=request_id,
+                    user_id=auth_ctx.user.id,
+                    api_key_id=auth_ctx.api_key.id if auth_ctx.api_key else None,
+                    endpoint=request.url.path,
+                    model_id=resolved_model_id,
+                    http_method=request.method,
+                    response_status=response_status,
+                    inference_time_ms=inference_ms,
+                    usage_units=1,
+                )
+            except SQLAlchemyError as exc:
+                LOGGER.warning(
+                    "Failed to persist prediction usage record (%s, request_id=%s): %s",
+                    type(exc).__name__,
+                    request_id,
+                    redact_sensitive_text(str(exc)),
+                )
