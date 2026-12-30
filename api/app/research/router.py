@@ -711,7 +711,7 @@ async def download_job_artifact(
     chunk_iter = storage_backend.stream_chunks(
         artifact.storage_rel_path,
         expected_sha256=artifact.sha256_checksum,
-        expected_user_id=principal.user.id,
+        expected_user_id=artifact.user_id,
         expected_job_id=job_id,
     )
     headers = {

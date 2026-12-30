@@ -7,6 +7,7 @@ from typing import List, Optional, Tuple
 import uuid
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from api.app.auth.security import (
@@ -69,7 +70,11 @@ class AuthService:
             is_verified=False,
         )
         db.add(user)
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            db.rollback()
+            raise ConflictError("An account with this email already exists.") from exc
         db.refresh(user)
         LOGGER.info("Registered new developer account (user_id=%s)", user.id)
         return user
@@ -99,7 +104,11 @@ class AuthService:
             is_verified=is_verified,
         )
         db.add(user)
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            db.rollback()
+            raise ConflictError("An account with this email already exists.") from exc
         db.refresh(user)
         return user
 
@@ -158,9 +167,11 @@ class AuthService:
     ) -> Tuple[str, str, User]:
         payload = decode_jwt_token(refresh_token, settings=settings, expected_type="refresh")
         token_digest = hash_refresh_token(refresh_token)
-        session_row = db.scalar(
-            select(RefreshTokenSession).where(RefreshTokenSession.token_hash == token_digest)
-        )
+        dialect = db.bind.dialect.name if db.bind is not None else "sqlite"
+        stmt = select(RefreshTokenSession).where(RefreshTokenSession.token_hash == token_digest)
+        if dialect == "postgresql":
+            stmt = stmt.with_for_update()
+        session_row = db.scalar(stmt)
         if session_row is None:
             raise AuthenticationError("Refresh session is invalid.")
 
@@ -214,17 +225,45 @@ class AuthService:
             settings=settings,
         )
 
+        family_id = session_row.family_id
+        session_id = session_row.id
+        owner_user_id = session_row.user_id
+
         new_session = RefreshTokenSession(
             user_id=user.id,
             token_hash=hash_refresh_token(new_refresh_token),
-            family_id=session_row.family_id,
+            family_id=family_id,
             expires_at=new_exp,
         )
         db.add(new_session)
         db.flush()
 
-        session_row.revoked_at = now
-        session_row.replaced_by_id = new_session.id
+        cas = db.execute(
+            update(RefreshTokenSession)
+            .where(
+                RefreshTokenSession.id == session_id,
+                RefreshTokenSession.revoked_at.is_(None),
+                RefreshTokenSession.replaced_by_id.is_(None),
+            )
+            .values(revoked_at=now, replaced_by_id=new_session.id)
+        )
+        if cas.rowcount != 1:
+            db.rollback()
+            db.execute(
+                update(RefreshTokenSession)
+                .where(
+                    RefreshTokenSession.family_id == family_id,
+                    RefreshTokenSession.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+            )
+            db.commit()
+            LOGGER.warning(
+                "Concurrent refresh token reuse detected; revoked session family (user_id=%s, family_id=%s)",
+                owner_user_id,
+                family_id,
+            )
+            raise AuthenticationError("Refresh token reuse detected; session has been revoked.")
         db.flush()
         return access_token, new_refresh_token, user
 

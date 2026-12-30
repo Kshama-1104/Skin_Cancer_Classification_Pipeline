@@ -14,7 +14,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.io.IOException;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Iterator;
 import java.util.Map;
@@ -287,7 +287,7 @@ public final class JsonCodec {
       throw new SchemaValidationException(parentPath + "." + key, "expected ISO-8601 timestamp string.");
     }
     try {
-      Instant.parse(val.asText());
+      OffsetDateTime.parse(val.asText()).toInstant();
     } catch (DateTimeParseException exc) {
       throw new SchemaValidationException(
           parentPath + "." + key, "invalid ISO-8601 timestamp.");

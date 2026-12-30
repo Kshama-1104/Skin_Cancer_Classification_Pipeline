@@ -194,6 +194,18 @@ class SkinCancerAIClientTest {
         () -> SkinCancerAIClient.builder().baseUrl("https://user:pass@api.example.com").build());
     assertThrows(
         ValidationException.class,
+        () -> SkinCancerAIClient.builder().baseUrl("https://api.example.com?a=1").build());
+    assertThrows(
+        ValidationException.class,
+        () -> SkinCancerAIClient.builder().baseUrl("https://api.example.com?").build());
+    assertThrows(
+        ValidationException.class,
+        () -> SkinCancerAIClient.builder().baseUrl("https://api.example.com#frag").build());
+    assertThrows(
+        ValidationException.class,
+        () -> SkinCancerAIClient.builder().baseUrl("https://api.example.com#").build());
+    assertThrows(
+        ValidationException.class,
         () ->
             SkinCancerAIClient.builder()
                 .baseUrl("https://api.example.com")
@@ -474,7 +486,7 @@ class SkinCancerAIClientTest {
                         "{\"error_code\":\"model_unavailable\",\"message\":\"Busy\"}");
                 case 2 -> {
                   try {
-                    Thread.sleep(300);
+                    Thread.sleep(700);
                   } catch (InterruptedException ignored) {
                     Thread.currentThread().interrupt();
                   }
@@ -488,7 +500,7 @@ class SkinCancerAIClientTest {
         SkinCancerAIClient.builder()
             .baseUrl(baseUrl)
             .apiKey(dummyApiKey())
-            .requestTimeout(Duration.ofMillis(80))
+            .requestTimeout(Duration.ofSeconds(5))
             .maxRetries(3)
             .sleeper(d -> {})
             .build()) {
@@ -505,12 +517,21 @@ class SkinCancerAIClientTest {
           ServerException.class,
           () -> client.predict(new byte[] {1, 2, 3}, "sample.png"));
       assertEquals(1, calls.get());
+    }
 
+    try (SkinCancerAIClient timeoutClient =
+        SkinCancerAIClient.builder()
+            .baseUrl(baseUrl)
+            .apiKey(dummyApiKey())
+            .requestTimeout(Duration.ofMillis(200))
+            .maxRetries(3)
+            .sleeper(d -> {})
+            .build()) {
       mode.set(2);
       calls.set(0);
       assertThrows(
           ApiTimeoutException.class,
-          () -> client.predict(new byte[] {1, 2, 3}, "sample.png"));
+          () -> timeoutClient.predict(new byte[] {1, 2, 3}, "sample.png"));
       assertEquals(1, calls.get());
     }
 
@@ -540,7 +561,7 @@ class SkinCancerAIClientTest {
               int n = timeoutCalls.incrementAndGet();
               if (n == 1) {
                 try {
-                  Thread.sleep(250);
+                  Thread.sleep(700);
                 } catch (InterruptedException ignored) {
                   Thread.currentThread().interrupt();
                 }
@@ -551,7 +572,7 @@ class SkinCancerAIClientTest {
     try (SkinCancerAIClient retryTimeoutClient =
         SkinCancerAIClient.builder()
             .baseUrl(slowUrl)
-            .requestTimeout(Duration.ofMillis(90))
+            .requestTimeout(Duration.ofMillis(200))
             .maxRetries(1)
             .sleeper(d -> {})
             .build()) {
@@ -639,6 +660,7 @@ class SkinCancerAIClientTest {
             "{\"status\":null,\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"2026-12-17T10:00:00Z\"}",
             "{\"status\":123,\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"2026-12-17T10:00:00Z\"}",
             "{\"status\":\"ok\",\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"not-iso\"}",
+            "{\"status\":\"ok\",\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"2026-12-17T10:00:00\"}",
             "not-json");
 
     AtomicInteger idx = new AtomicInteger();
@@ -650,6 +672,23 @@ class SkinCancerAIClientTest {
       for (int i = 0; i < invalidPayloads.size(); i++) {
         assertThrows(ServerException.class, client::health);
       }
+    }
+
+    String offsetTsUrl =
+        startServer(
+            exchange ->
+                sendJson(
+                    exchange,
+                    200,
+                    exchange.getRequestURI().getPath().equals("/health")
+                        ? "{\"status\":\"ok\",\"service\":\"api\",\"version\":\"1.2.0\",\"environment\":\"staging\",\"timestamp\":\"2026-12-17T10:00:00+00:00\"}"
+                        : readyJson(true).replace("2026-12-17T10:00:00Z", "2026-12-17T15:30:00+05:30")));
+    try (SkinCancerAIClient offsetClient =
+        SkinCancerAIClient.builder().baseUrl(offsetTsUrl).maxRetries(0).build()) {
+      assertEquals(
+          java.time.Instant.parse("2026-12-17T10:00:00Z"), offsetClient.health().timestamp());
+      assertEquals(
+          java.time.Instant.parse("2026-12-17T10:00:00Z"), offsetClient.ready().timestamp());
     }
 
     List<String> invalidReadyOrModel =
@@ -744,5 +783,72 @@ class SkinCancerAIClientTest {
         SkinCancerAIClient.builder().baseUrl(modelMissingNestedBase).maxRetries(0).build()) {
       assertThrows(ServerException.class, () -> modelClient2.getModel("mobilenet_v3_large_vit8788"));
     }
+  }
+
+  @Test
+  void usesHttp11WithoutH2cUpgradeForPlaintextHttpAndKeepsHttp2ForHttps() throws Exception {
+    assertEquals(
+        java.net.http.HttpClient.Version.HTTP_1_1,
+        SkinCancerAIClient.preferredHttpVersion("http://api.example.com"));
+    assertEquals(
+        java.net.http.HttpClient.Version.HTTP_1_1,
+        SkinCancerAIClient.preferredHttpVersion("HTTP://api.example.com"));
+    assertEquals(
+        java.net.http.HttpClient.Version.HTTP_2,
+        SkinCancerAIClient.preferredHttpVersion("https://api.example.com"));
+
+    List<String> upgradeHeaders = new CopyOnWriteArrayList<>();
+    List<String> protocols = new CopyOnWriteArrayList<>();
+    String baseUrl =
+        startServer(
+            exchange -> {
+              protocols.add(exchange.getProtocol());
+              upgradeHeaders.add(
+                  exchange.getRequestMethod()
+                      + " upgrade="
+                      + exchange.getRequestHeaders().getFirst("Upgrade")
+                      + " h2settings="
+                      + exchange.getRequestHeaders().getFirst("HTTP2-Settings"));
+              if ("/health".equals(exchange.getRequestURI().getPath())) {
+                sendJson(exchange, 200, healthJson());
+              } else {
+                exchange.getRequestBody().readAllBytes();
+                sendJson(
+                    exchange,
+                    200,
+                    """
+                    {
+                      "request_id": "req-h11",
+                      "model_id": "mobilenet_v3_large_vit8788",
+                      "architecture": "mobilenet_v3_large_256",
+                      "predicted_index": 0,
+                      "predicted_label": "benign",
+                      "label_mapping_verified": true,
+                      "confidence": 0.90,
+                      "probabilities": {"benign": 0.90, "malignant": 0.10},
+                      "inference_time_ms": 5.0,
+                      "timestamp": "2026-12-28T01:30:00Z",
+                      "disclaimer": "Research use only."
+                    }
+                    """);
+              }
+            });
+
+    try (SkinCancerAIClient client =
+        SkinCancerAIClient.builder()
+            .baseUrl(baseUrl)
+            .apiKey(dummyApiKey())
+            .maxRetries(0)
+            .build()) {
+      assertEquals("ok", client.health().status());
+      assertEquals("benign", client.predict(new byte[] {1, 2, 3, 4}, "sample.png").predictedLabel());
+    }
+
+    assertEquals(List.of("HTTP/1.1", "HTTP/1.1"), protocols);
+    assertEquals(
+        List.of(
+            "GET upgrade=null h2settings=null",
+            "POST upgrade=null h2settings=null"),
+        upgradeHeaders);
   }
 }

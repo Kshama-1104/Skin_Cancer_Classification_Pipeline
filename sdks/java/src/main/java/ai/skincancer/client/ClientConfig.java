@@ -126,6 +126,9 @@ public final class ClientConfig {
     if (parsed.getRawUserInfo() != null || parsed.getUserInfo() != null) {
       throw new ValidationException("baseUrl must not contain embedded URL credentials.");
     }
+    if (parsed.getRawQuery() != null || parsed.getRawFragment() != null) {
+      throw new ValidationException("baseUrl must not contain query parameters or fragments.");
+    }
     return cleaned;
   }
 

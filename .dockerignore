@@ -51,6 +51,7 @@ infra/
 docs/
 backend/
 tests/
+**/tests/
 scripts/
 assets/
 models/

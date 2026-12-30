@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, Generator
+from typing import Any, Dict, Generator
 
 from fastapi import Request
 from sqlalchemy import Engine, create_engine, text
@@ -12,6 +12,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from api.app.core.config import Settings
+from api.app.core.logging import get_logger, redact_sensitive_text
+
+
+LOGGER = get_logger("db.session")
 
 
 def resolve_postgres_connect_args(settings: Settings) -> Dict[str, str]:
@@ -52,7 +56,8 @@ def create_db_engine(settings: Settings) -> Engine:
             kwargs["poolclass"] = StaticPool
         return create_engine(url, **kwargs)
 
-    connect_args = resolve_postgres_connect_args(settings)
+    connect_args: Dict[str, Any] = dict(resolve_postgres_connect_args(settings))
+    connect_args.setdefault("connect_timeout", 5)
     return create_engine(
         url,
         connect_args=connect_args,
@@ -89,5 +94,10 @@ def check_database_connection(engine: Engine) -> bool:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return True
-    except Exception:
+    except Exception as exc:
+        LOGGER.warning(
+            "Database readiness check failed (%s): %s",
+            type(exc).__name__,
+            redact_sensitive_text(str(exc)),
+        )
         return False

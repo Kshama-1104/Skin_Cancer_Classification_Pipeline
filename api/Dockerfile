@@ -2,11 +2,15 @@
 # Build from the repository root:
 #   docker build --platform linux/amd64 --build-arg APP_VERSION=<VERSION> -f api/Dockerfile -t skin-cancer-ai-staging-api:<VERSION> .
 
-FROM --platform=linux/amd64 python:3.11-slim
+FROM --platform=linux/amd64 python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf
 
-# Apply Debian security updates immediately to remediate base OS CVEs (openssl, glibc, shadow, libzstd)
-RUN apt-get update && \
+# Use HTTPS Debian repositories (avoids silent HTTP:80 failures), apply security updates,
+# and verify shadow (DSA-6714-1 / CVE-2026-150246) is patched before cleaning apt lists.
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge '1:4.17.5-0+deb13u1' && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge '1:4.17.5-0+deb13u1' && \
     rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -42,9 +46,13 @@ RUN pip install --no-cache-dir --upgrade pip "setuptools>=84.1.0" "wheel>=0.46.2
     python -m pip uninstall -y pip && \
     rm -rf /usr/local/lib/python3.11/ensurepip /tmp/torch-cpu.txt /tmp/reqs-core.txt
 
-# Bundle official AWS RDS global CA certificates for PostgreSQL sslmode=verify-full and validate PEM store
-RUN python -c "import pathlib, ssl, urllib.request; \
+# Bundle official AWS RDS global CA certificates for PostgreSQL sslmode=verify-full and verify pinned SHA-256 + PEM store.
+# When AWS rotates global-bundle.pem, refresh and review the pinned digest intentionally.
+RUN python -c "import hashlib, pathlib, ssl, urllib.request; \
+    expected = '90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b'; \
     data = urllib.request.urlopen('https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem', timeout=30).read(); \
+    actual = hashlib.sha256(data).hexdigest(); \
+    assert actual == expected, f'RDS CA bundle SHA-256 mismatch: {actual} != {expected}'; \
     assert b'BEGIN CERTIFICATE' in data; \
     out = pathlib.Path('/app/certs/rds-global-bundle.pem'); \
     out.write_bytes(data); \
@@ -63,6 +71,13 @@ COPY --chown=appuser:appgroup ["skin cancer metaheriquest/Enhancement_HPO_sample
 COPY --chown=appuser:appgroup ["skin cancer deploy web page/inference_utils.py", "/app/skin cancer deploy web page/inference_utils.py"]
 COPY --chown=appuser:appgroup ["skin cancer deploy web page/labels.json", "/app/skin cancer deploy web page/labels.json"]
 COPY --chown=appuser:appgroup ["VIT/vit-87.88%/final_vit_pytorch.pt", "/app/VIT/vit-87.88%/final_vit_pytorch.pt"]
+
+# Remove unused Essential perl-base (zero runtime refs or reverse Depends; eliminates unpatched
+# Debian source-package perl CVEs including CVE-2026-151128 and CVE-2026-151129).
+# Note: apt/dpkg package installation is intentionally unavailable in this immutable runtime image.
+RUN dpkg --purge --force-remove-essential perl-base && \
+    ! command -v perl && \
+    ! dpkg-query -W perl-base >/dev/null 2>&1
 
 # Inject application version from build metadata (overridden at runtime by ECS APP_VERSION)
 ARG APP_VERSION=0.0.0-dev

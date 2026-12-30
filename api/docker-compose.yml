@@ -103,7 +103,7 @@ services:
         s3 = boto3.client('s3', endpoint_url='http://minio:9000', aws_access_key_id='${MINIO_ROOT_USER:-minioadmin}', aws_secret_access_key='${MINIO_ROOT_PASSWORD:-minioadmin_dev_secret}')
         b = '${S3_BUCKET_NAME:-skin-cancer-research}'
         if b not in [x['Name'] for x in s3.list_buckets().get('Buckets', [])]:
-            s3.create_bucket(Bucket=b)" && exec uvicorn api.app.main:app --host 0.0.0.0 --port 8000
+            s3.create_bucket(Bucket=b)" && exec uvicorn api.app.main:app --host 0.0.0.0 --port 8000 --no-server-header
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 15s

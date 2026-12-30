@@ -401,7 +401,14 @@ def test_supervisor_never_releases_lease_when_child_refuses_to_terminate(
     engine.dispose()
 
 
-def test_postgres_tls_validation_enforced_in_staging_and_production(tmp_path: Path) -> None:
+def test_postgres_tls_validation_enforced_in_staging_and_production(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DB_SSL_MODE", raising=False)
+    monkeypatch.delenv("PGSSLMODE", raising=False)
+    monkeypatch.delenv("DB_SSL_ROOT_CERT", raising=False)
+    monkeypatch.delenv("PGSSLROOTCERT", raising=False)
     ca_file = tmp_path / "rds-ca.pem"
     ca_file.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", encoding="utf-8")
     bad_ca = tmp_path / "not-pem.txt"
@@ -831,6 +838,8 @@ def test_dockerfile_dockerignore_and_alembic_tls_readiness(
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@rds.internal:5432/app")
     monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
     monkeypatch.delenv("API_KEY_PEPPER", raising=False)
+    monkeypatch.delenv("PGSSLMODE", raising=False)
+    monkeypatch.delenv("PGSSLROOTCERT", raising=False)
     monkeypatch.setenv("DB_SSL_MODE", "require")
     monkeypatch.setenv("DB_SSL_ROOT_CERT", str(ca_file))
     with pytest.raises(RuntimeError, match="verify-full"):
@@ -845,7 +854,9 @@ def test_dockerfile_dockerignore_and_alembic_tls_readiness(
     # Local dev / SQLite remains compatible without TLS
     monkeypatch.setenv("ENVIRONMENT", "development")
     monkeypatch.delenv("DB_SSL_MODE", raising=False)
+    monkeypatch.delenv("PGSSLMODE", raising=False)
     monkeypatch.delenv("DB_SSL_ROOT_CERT", raising=False)
+    monkeypatch.delenv("PGSSLROOTCERT", raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/app")
     assert resolve_postgres_connect_args(Settings()) == {}
 

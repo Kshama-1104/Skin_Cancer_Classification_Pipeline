@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=84.1.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -41,7 +41,7 @@ dependencies = [
 dev = [
   "build>=1.2.0",
   "pytest>=8.3.0",
-  "twine>=5.1.0",
+  "twine>=6.1.0",
 ]
 
 [project.urls]

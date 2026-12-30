@@ -203,7 +203,11 @@ def _register_exception_handlers(app: FastAPI) -> None:
             message=str(exc.detail) if exc.status_code < 500 else "Internal server error.",
             request_id=req_id,
         )
-        return JSONResponse(status_code=exc.status_code, content=body.model_dump())
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=body.model_dump(),
+            headers=exc.headers,
+        )
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:

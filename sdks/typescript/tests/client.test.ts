@@ -159,6 +159,18 @@ describe("SkinCancerAIClient", () => {
       () => new SkinCancerAIClient({ baseURL: "https://user:pass@api.example.com", fetch: mockFetch }),
     ).toThrow(ValidationError);
     expect(
+      () => new SkinCancerAIClient({ baseURL: "https://api.example.com?foo=bar", fetch: mockFetch }),
+    ).toThrow(ValidationError);
+    expect(
+      () => new SkinCancerAIClient({ baseURL: "https://api.example.com#frag", fetch: mockFetch }),
+    ).toThrow(ValidationError);
+    expect(
+      () => new SkinCancerAIClient({ baseURL: "https://api.example.com?", fetch: mockFetch }),
+    ).toThrow(ValidationError);
+    expect(
+      () => new SkinCancerAIClient({ baseURL: "https://api.example.com#", fetch: mockFetch }),
+    ).toThrow(ValidationError);
+    expect(
       () => new SkinCancerAIClient({ baseURL: "https://api.example.com", maxRetries: -1, fetch: mockFetch }),
     ).toThrow(ValidationError);
     expect(
@@ -607,12 +619,13 @@ describe("SkinCancerAIClient", () => {
     expect(seenUrls).toEqual([`https://api.example.com/api/v1/models/${expectedSegment}`]);
   });
 
-  it.each(["", "   ", ".", "..", "a/b", "a\\b", "a?b", "a#b", "bad\nmodel"])(
-    "rejects invalid modelId %j before network dispatch",
+  it.each(["", "   ", ".", "..", "a/b", "a\\b", "a?b", "a#b", "bad\nmodel", "bad\u0000model"])(
+    "rejects invalid modelId %j before network dispatch on getModel and predict",
     async (badId) => {
       let calls = 0;
       const client = new SkinCancerAIClient({
         baseURL: "https://api.example.com",
+        apiKey: dummyApiKey(),
         fetch: async () => {
           calls += 1;
           return jsonResponse(modelMetadataPayload());
@@ -620,6 +633,9 @@ describe("SkinCancerAIClient", () => {
       });
 
       await expect(client.getModel(badId)).rejects.toThrow(ValidationError);
+      await expect(client.predict(new Uint8Array([1, 2, 3]), { modelId: badId })).rejects.toThrow(
+        ValidationError,
+      );
       expect(calls).toBe(0);
     },
   );
