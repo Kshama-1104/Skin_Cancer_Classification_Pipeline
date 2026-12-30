@@ -129,7 +129,7 @@ GitHub automatically generates `Source code (zip)` and `Source code (tar.gz)` fo
   - `pillow==13.0.0` `CVE-2026-137940` (`GHSA-rr9w-vmjp-9cg9`, `4.7 MEDIUM`, `fix_versions=[]`) waived as double-unreachable (no `ImageMath` usage; TIFF rejected by magic-byte/format allowlist).
   - Remaining ECR findings are unpatched local-only `util-linux` / `dpkg` advisories.
   - `torch==2.13.0` emits `torch.jit.*` deprecation warnings (non-blocking; migrate in future PyTorch upgrade).
-  - PyPI, npm, and Maven Central/GPG credentials are not yet configured; SDKs remain pre-release/unpublished.
+  - The TypeScript SDK (`skin-cancer-ai@1.0.0`) is now publicly published on npm ([`npmjs.com/package/skin-cancer-ai`](https://www.npmjs.com/package/skin-cancer-ai)); PyPI (`skin-cancer-ai==1.0.0`) production publication and Java/Maven Central (`io.github.kshama-1104:skin-cancer-ai:1.0.0`) remain unpublished/pending.
   - Staging ALB runs restricted `HTTP:80` without an ACM certificate yet (`CORS_ALLOWED_ORIGINS` placeholder pending real frontend origin).
 - **Rollback:** Re-pin `api_image_tag`, `worker_image_tag`, and `migrate_image_tag` in gitignored `staging.tfvars` back to the last known good immutable ECR tag (e.g., `"1.2.3"`), preserve `api_cpu = 512` and `worker_desired_count = 0`, and apply a reviewed saved Terraform plan (`skip_destroy = true` + ECS circuit breaker auto-rollback; no DB downgrade required). See [PHASE_4_DEPLOYMENT_GUIDE.md](../api/PHASE_4_DEPLOYMENT_GUIDE.md).
 
