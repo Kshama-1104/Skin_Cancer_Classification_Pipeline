@@ -40,10 +40,10 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 22.14+
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "22"
+          node-version: ">=22.14.0"
           cache: "npm"
           cache-dependency-path: sdks/typescript/package-lock.json
 
@@ -79,7 +79,7 @@ jobs:
           retention-days: 7
 
   publish-npm:
-    name: Publish to npm Registry
+    name: Stage Package to npm (Requires Manual 2FA Approval)
     needs: build
     runs-on: ubuntu-latest
     environment:
@@ -88,11 +88,34 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - name: Set up Node.js 22 with npm registry target
+      - name: Set up Node.js 22.14+ with npm registry target
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "22"
+          node-version: ">=22.14.0"
           registry-url: "https://registry.npmjs.org"
+
+      - name: Upgrade and verify npm CLI >= 11.15.0 for staged publishing
+        run: |
+          set -euo pipefail
+          npm install -g "npm@>=11.15.0"
+          NODE_VER="$(node -v)"
+          NPM_VER="$(npm -v)"
+          echo "Using Node.js $NODE_VER and npm $NPM_VER"
+          node -e "
+            const [maj, min] = process.versions.node.split('.').map(Number);
+            if (maj < 22 || (maj === 22 && min < 14)) {
+              console.error('Node.js >=22.14.0 required, got ' + process.versions.node);
+              process.exit(1);
+            }
+          "
+          node -e "
+            const [maj, min] = process.argv[1].split('.').map(Number);
+            if (maj < 11 || (maj === 11 && min < 15)) {
+              console.error('npm >=11.15.0 required for staged publishing, got ' + process.argv[1]);
+              process.exit(1);
+            }
+          " "$NPM_VER"
+          npm stage publish --help > /dev/null
 
       - name: Download verified npm tarball
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -100,11 +123,12 @@ jobs:
           name: ts-sdk-1.0.0-npm
           path: dist/
 
-      # Bootstrap authentication for first publish (1.0.0):
-      # - NODE_AUTH_TOKEN (scoped Granular NPM_TOKEN) authenticates to registry.npmjs.org
-      # - id-token: write is used strictly for Sigstore provenance (--provenance)
-      # npm requires the package to exist before OIDC Trusted Publishing can be attached (use for 1.0.1+).
-      - name: Re-verify tarball checksum and publish to npm (public)
+      # Staged publishing (no 2FA bypass):
+      # - NODE_AUTH_TOKEN (granular NPM_TOKEN, Read and write / stage only) authenticates staging.
+      # - id-token: write generates Sigstore provenance (--provenance).
+      # - Maintainer must review and approve with interactive 2FA via `npm stage approve <stage-id>`
+      #   or the npmjs.com UI before the package is publicly published.
+      - name: Re-verify tarball checksum, stage to npm, and confirm stage ID
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           EXPECTED_TGZ_SHA256: ${{ needs.build.outputs.tgz_sha256 }}
@@ -118,4 +142,17 @@ jobs:
             exit 1
           fi
           gzip -t "./$TGZ"
-          npm publish "./$TGZ" --access public --provenance
+          npm stage publish "./$TGZ" --access public --provenance --json > stage-result.json
+          echo "=== Staged package verification ==="
+          npm stage list "$EXPECTED_PACKAGE" --json > stage-list.json || true
+          node -e "
+            const fs = require('fs');
+            const res = JSON.parse(fs.readFileSync('stage-result.json', 'utf8'));
+            const id = res.stageId ?? res.id ?? res.stage_id ?? 'check-npm-stage-list';
+            const name = res.name ?? res.package ?? process.env.EXPECTED_PACKAGE;
+            const version = res.version ?? process.env.EXPECTED_VERSION;
+            console.log('STAGED_PACKAGE=' + name);
+            console.log('STAGED_VERSION=' + version);
+            console.log('STAGE_ID=' + id);
+          "
+          rm -f stage-result.json stage-list.json
