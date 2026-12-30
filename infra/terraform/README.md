@@ -7,9 +7,9 @@ This Terraform stack provisions the approved **ECS Fargate (`ap-southeast-2` Syd
 ## Architecture Highlights
 
 - **Compute (`ecs.tf`):**
-  - **API Service (`0.5 vCPU / 2 GiB` in staging via `api_cpu = 512`; `1 vCPU / 2 GiB` module default, `X86_64`):** `RESEARCH_ROLE_MODE=api`, `ENABLE_EMBEDDED_RESEARCH_WORKER=false`, `APP_VERSION = trimspace(var.api_image_tag)` (injected at runtime into the container, e.g., `"1.2.5"`), `TRUSTED_PROXY_CIDRS = var.vpc_cidr`, ALB target group healthcheck on `/ready`, container healthcheck on `/health` (image controlled independently via `var.api_image_tag`).
+  - **API Service (`0.5 vCPU / 2 GiB` in staging via `api_cpu = 512`; `1 vCPU / 2 GiB` module default, `X86_64`):** `RESEARCH_ROLE_MODE=api`, `ENABLE_EMBEDDED_RESEARCH_WORKER=false`, `APP_VERSION = trimspace(var.api_image_tag)` (injected at runtime into the container, e.g., `"1.2.6"`), `TRUSTED_PROXY_CIDRS = var.vpc_cidr`, ALB target group healthcheck on `/ready`, container healthcheck on `/health` (image controlled independently via `var.api_image_tag`).
   - **Worker Service (`1 vCPU / 2 GiB`, `X86_64`, `RESEARCH_WORKER_CONCURRENCY=1`):** Dedicated `python -m api.app.research.worker_daemon` supervisor with `stopTimeout = 90`, CLI `--healthcheck`, **zero inbound network rules**, and independent `var.worker_image_tag` pinning. Staging keeps **`worker_desired_count = 0`** unless async worker testing is explicitly enabled.
-  - **One-Shot Migration Task (`migrate`):** Runs `alembic -c /app/api/alembic.ini upgrade head` against private RDS before rolling service deployments (image controlled independently via `var.migrate_image_tag`; current head `0004_rate_limit_counters`, no migrations added in `1.2.5`).
+  - **One-Shot Migration Task (`migrate`):** Runs `alembic -c /app/api/alembic.ini upgrade head` against private RDS before rolling service deployments (image controlled independently via `var.migrate_image_tag`; current head `0004_rate_limit_counters`, no migrations added in `1.2.5`/`1.2.6`).
   - **Task Definition Retention & Rollback:** `skip_destroy = true` preserves previous revisions alongside ECS deployment circuit breaker auto-rollback.
 - **IAM Separation (`iam.tf`):**
   - `ecs_task_execution`: pulls ECR images and injects Secrets Manager secrets (`DATABASE_URL`, `JWT_SECRET_KEY`, `API_KEY_PEPPER`) before container start.
@@ -19,10 +19,10 @@ This Terraform stack provisions the approved **ECS Fargate (`ap-southeast-2` Syd
 - **Rate Limiting (`0004_rate_limit_counters`):**
   - Uses PostgreSQL atomic sliding-window counters (fail-closed): Auth `20/60s`, Predict `60/60s` per principal & `120/60s` per IP, API keys `10/60s` (`max_active_api_keys_per_user = 10`).
 
-## Current Staging Target (`1.2.5`) & Hardening Notes
+## Current Staging Target (`api: 1.2.6`, `worker`/`migrate: 1.2.5`) & Hardening Notes
 
-- **Pinned Staging Tags (set in gitignored `staging.tfvars`; `variables.tf` defaults remain conservative):** `environment = "staging"`, `api_image_tag = worker_image_tag = migrate_image_tag = "1.2.5"`, `api_cpu = 512`, `api_memory = 2048`, `api_desired_count = 1`, `worker_desired_count = 0`.
-- **Image Security Gate:** `1.2.5` (OCI index `sha256:217516332eff1619a3825cb6a390ce153a23a16d0129bc0c97763ab200467b51`, `linux/amd64` manifest `sha256:94115a12c9a9436ec1d6658c86a64030eb040bbe6bd0267c4a04c26341cab3a1`) upgrades `shadow` (`>= 1:4.17.5-0+deb13u1`, DSA-6714-1) over HTTPS apt, purges unused `perl-base`, runs as `appuser` (`uvicorn --no-server-header`), and passes **ECR Basic Scan `CRITICAL: 0, HIGH: 4, MEDIUM: 2`** (Trivy `0.76.2`: `CRITICAL: 0`, `0` secrets).
+- **Pinned Staging Tags (set in gitignored `staging_126.tfvars`; `variables.tf` defaults remain conservative):** `environment = "staging"`, `api_image_tag = "1.2.6"`, `worker_image_tag = migrate_image_tag = "1.2.5"`, `api_cpu = 512`, `api_memory = 2048`, `api_desired_count = 1`, `worker_desired_count = 0`.
+- **Image Security Gate:** `1.2.6` (deployed on `api:5`; OCI index `sha256:34a2c9b20610cb38dd2af91c8b8197297b0af03f08c71e6fcf19c4f0065603c4`, `linux/amd64` manifest `sha256:edc8284aeaa31b4dcfd64114ec385abefe3450906fa5b627e08e5e5596c85872`) adds redacted DB readiness logging, `connect_timeout=5`, and `UsageService` DB error isolation on top of `1.2.5`'s `shadow` upgrade (`>= 1:4.17.5-0+deb13u1`, DSA-6714-1) and `perl-base` purge, passing **ECR Basic Scan `CRITICAL: 0, HIGH: 4, MEDIUM: 5, UNDEFINED: 3`** (Trivy `0.76.2`: `CRITICAL: 0`, `0` secrets).
 - **Known Limitations:**
   - `pillow==13.0.0` `CVE-2026-137940` (`4.7 MEDIUM`, `fix_versions=[]`) is waived as double-unreachable (no `ImageMath` usage, TIFF blocked).
   - Remaining ECR findings are unpatched local-only `util-linux`/`dpkg` advisories; `torch==2.13.0` emits `torch.jit.*` deprecation warnings.
@@ -84,7 +84,7 @@ terraform init -backend-config=backend.hcl
 terraform fmt -check -recursive
 terraform validate
 terraform test
-terraform plan -var-file=staging.tfvars -out=stage_125.tfplan
+terraform plan -var-file=staging.tfvars -out=stage_126.tfplan
 ```
 
-To **roll back** staging, set `api_image_tag`, `worker_image_tag`, and `migrate_image_tag` in `staging.tfvars` back to the prior immutable ECR tag (e.g., `"1.2.3"`), preserve `api_cpu = 512` and `worker_desired_count = 0`, review `terraform plan -var-file=staging.tfvars -out=rollback.tfplan`, and run `terraform apply rollback.tfplan`. Do not run `alembic downgrade` on databases holding live data (`1.2.5` introduces no schema changes beyond `0004_rate_limit_counters`).
+To **roll back** staging, set `api_image_tag`, `worker_image_tag`, and `migrate_image_tag` in `staging.tfvars` back to the prior immutable ECR tag (e.g., `"1.2.3"`), preserve `api_cpu = 512` and `worker_desired_count = 0`, review `terraform plan -var-file=staging.tfvars -out=rollback.tfplan`, and run `terraform apply rollback.tfplan`. Do not run `alembic downgrade` on databases holding live data (`1.2.5`/`1.2.6` introduce no schema changes beyond `0004_rate_limit_counters`).

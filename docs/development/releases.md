@@ -132,3 +132,13 @@ GitHub automatically generates `Source code (zip)` and `Source code (tar.gz)` fo
   - PyPI, npm, and Maven Central/GPG credentials are not yet configured; SDKs remain pre-release/unpublished.
   - Staging ALB runs restricted `HTTP:80` without an ACM certificate yet (`CORS_ALLOWED_ORIGINS` placeholder pending real frontend origin).
 - **Rollback:** Re-pin `api_image_tag`, `worker_image_tag`, and `migrate_image_tag` in gitignored `staging.tfvars` back to the last known good immutable ECR tag (e.g., `"1.2.3"`), preserve `api_cpu = 512` and `worker_desired_count = 0`, and apply a reviewed saved Terraform plan (`skip_destroy = true` + ECS circuit breaker auto-rollback; no DB downgrade required). See [PHASE_4_DEPLOYMENT_GUIDE.md](../api/PHASE_4_DEPLOYMENT_GUIDE.md).
+
+### 7.1 Staging API Patch `1.2.6` (Current Live `skin-cancer-ai-staging-api:5`)
+
+- **Deployment Status:** Live and healthy on AWS ECS Fargate (`ap-southeast-2`, `api:5`, `APP_VERSION=1.2.6`, `1/1/0`, ALB target group `healthy`); `worker` remains `0/0/0` (`worker:3`), `migrate` stays at `0004_rate_limit_counters` (zero schema migrations added).
+- **Changes over `1.2.5`:** Redacted PostgreSQL readiness error logging, `connect_timeout=5`, and `UsageService` DB error isolation (`4ce16be`); Java SDK multipart publisher and plaintext `http://` HTTP/1.1 fixes (`f72d781`).
+- **Verified Container Image & Scans (`skin-cancer-ai-staging-api:1.2.6`):**
+  - OCI Index Digest: `sha256:34a2c9b20610cb38dd2af91c8b8197297b0af03f08c71e6fcf19c4f0065603c4`
+  - `linux/amd64` Manifest Digest: `sha256:edc8284aeaa31b4dcfd64114ec385abefe3450906fa5b627e08e5e5596c85872` (`443,408,237` B compressed)
+  - ECR Basic `scanOnPush`: **`CRITICAL: 0, HIGH: 4, MEDIUM: 5, UNDEFINED: 3`** (non-reachable `util-linux` residual risk accepted for staging); Trivy `0.76.2`: **`CRITICAL: 0`**, `0` secrets.
+- **Note on Historical References:** The release branch retains its original name `release/1.2.5-staging` and the `1.2.5` section above remains preserved for historical traceability.
