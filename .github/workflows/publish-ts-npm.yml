@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      tgz_sha256: ${{ steps.pack.outputs.tgz_sha256 }}
     steps:
       - name: Validate requested Git ref format
         env:
@@ -46,6 +48,7 @@ jobs:
           cache-dependency-path: sdks/typescript/package-lock.json
 
       - name: Install, verify, audit, and pack
+        id: pack
         working-directory: sdks/typescript
         run: |
           set -euo pipefail
@@ -62,7 +65,9 @@ jobs:
           tar -tzf "$TGZ" | grep -qx "package/LICENSE"
           tar -tzf "$TGZ" | grep -qx "package/NOTICE"
           tar -tzf "$TGZ" | grep -qx "package/README.md"
-          sha256sum "$TGZ"
+          TGZ_SHA="$(sha256sum "$TGZ" | awk '{print $1}')"
+          echo "Packed $TGZ sha256=$TGZ_SHA"
+          echo "tgz_sha256=$TGZ_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Upload verified npm tarball
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -94,14 +99,19 @@ jobs:
           name: ts-sdk-1.0.0-npm
           path: dist/
 
-      - name: Publish tarball to npm (public)
+      # Bootstrap authentication for first publish (1.0.0):
+      # - NODE_AUTH_TOKEN (scoped Granular NPM_TOKEN) authenticates to registry.npmjs.org
+      # - id-token: write is used strictly for Sigstore provenance (--provenance)
+      # npm requires the package to exist before OIDC Trusted Publishing can be attached (use for 1.0.1+).
+      - name: Re-verify tarball checksum and publish to npm (public)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          EXPECTED_TGZ_SHA256: ${{ needs.build.outputs.tgz_sha256 }}
         run: |
           set -euo pipefail
           TGZ="dist/${EXPECTED_PACKAGE}-${EXPECTED_VERSION}.tgz"
           test -f "$TGZ"
-          sha256sum "$TGZ"
+          printf '%s  %s\n' "$EXPECTED_TGZ_SHA256" "$TGZ" | sha256sum -c -
           if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
             echo "::error::NPM_TOKEN secret is not configured in GitHub Environment 'npm'."
             exit 1
