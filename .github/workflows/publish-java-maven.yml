@@ -1,0 +1,126 @@
+name: Publish Java SDK (Maven Central)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Explicit Git commit SHA or ref to build and stage to Maven Central"
+        required: true
+        type: string
+        default: "d8d3e7c52a29c43655ecd14d2293b1fff48c68f5"
+
+permissions: {}
+
+env:
+  EXPECTED_GROUP_ID: "io.github.kshama-1104"
+  EXPECTED_ARTIFACT_ID: "skin-cancer-ai"
+  EXPECTED_VERSION: "1.0.0"
+
+jobs:
+  build:
+    name: Build & Verify Java 17 1.0.0 Artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Validate requested Git ref format
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REQUESTED_REF" =~ ^[A-Za-z0-9._/-]{1,128}$ ]] || [[ "$REQUESTED_REF" == *".."* ]]; then
+            echo "::error::Invalid Git ref format."
+            exit 1
+          fi
+
+      - name: Checkout repository at explicit ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+          cache: "maven"
+
+      - name: Verify coordinates, test, package, and inspect JARs
+        working-directory: sdks/java
+        run: |
+          set -euo pipefail
+          GID="$(mvn -B help:evaluate -Dexpression=project.groupId -q -DforceStdout)"
+          AID="$(mvn -B help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
+          VER="$(mvn -B help:evaluate -Dexpression=project.version -q -DforceStdout)"
+          test "$GID" = "$EXPECTED_GROUP_ID"
+          test "$AID" = "$EXPECTED_ARTIFACT_ID"
+          test "$VER" = "$EXPECTED_VERSION"
+          mvn -B clean test package
+          JAR="target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}.jar"
+          test -f "$JAR"
+          test -f "target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}-sources.jar"
+          test -f "target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}-javadoc.jar"
+          jar tf "$JAR" | grep -qx "META-INF/LICENSE"
+          jar tf "$JAR" | grep -qx "META-INF/NOTICE"
+          sha256sum target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}*.jar
+
+  stage-maven-central:
+    name: Sign & Stage to Maven Central Portal (autoPublish=false)
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: maven-central
+      url: https://central.sonatype.com/publishing
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository at explicit ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up Java 17 (Temurin) with Central Portal server config
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+          cache: "maven"
+          server-id: "central"
+          server-username: "CENTRAL_USERNAME"
+          server-password: "CENTRAL_PASSWORD"
+
+      # Staged-publication lifecycle (autoPublish=false in pom.xml):
+      # 1. `mvn -B -Prelease verify` builds, checks, and GPG-signs JAR/sources/javadoc/POM (.asc files).
+      # 2. Explicit check confirms all required .asc signatures exist before staging.
+      # 3. `mvn -B -Prelease deploy` uploads & validates the bundle in Central Portal STAGING ONLY.
+      # 4. Final production release to Maven Central requires manual approval/click in central.sonatype.com/publishing.
+      - name: Import GPG key, verify signatures, and stage bundle to Central Portal
+        working-directory: sdks/java
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          for v in CENTRAL_USERNAME CENTRAL_PASSWORD GPG_PRIVATE_KEY MAVEN_GPG_PASSPHRASE; do
+            if [[ -z "${!v:-}" ]]; then
+              echo "::error::Missing required secret '$v' in GitHub Environment 'maven-central'."
+              exit 1
+            fi
+          done
+          GNUPGHOME="$(mktemp -d)"
+          chmod 700 "$GNUPGHOME"
+          export GNUPGHOME
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s' "$GPG_PRIVATE_KEY" | base64 --decode | gpg --batch --import
+          mvn -B -Prelease verify
+          BASE="target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}"
+          for f in "${BASE}.jar.asc" "${BASE}-sources.jar.asc" "${BASE}-javadoc.jar.asc" "${BASE}.pom.asc"; do
+            test -f "$f"
+          done
+          echo "Verified GPG signatures (.asc) for main JAR, sources JAR, javadoc JAR, and POM."
+          # Stage only (autoPublish=false in pom.xml — does NOT publish to Maven Central automatically).
+          mvn -B -Prelease deploy -DskipTests

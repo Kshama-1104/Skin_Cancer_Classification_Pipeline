@@ -1,0 +1,119 @@
+name: Publish TypeScript SDK (npm)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Explicit Git commit SHA or ref to build and publish to npm"
+        required: true
+        type: string
+        default: "d8d3e7c52a29c43655ecd14d2293b1fff48c68f5"
+
+permissions: {}
+
+env:
+  EXPECTED_PACKAGE: "skin-cancer-ai"
+  EXPECTED_VERSION: "1.0.0"
+
+jobs:
+  build:
+    name: Build, Test & Pack TypeScript 1.0.0
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tgz_sha256: ${{ steps.pack.outputs.tgz_sha256 }}
+    steps:
+      - name: Validate requested Git ref format
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REQUESTED_REF" =~ ^[A-Za-z0-9._/-]{1,128}$ ]] || [[ "$REQUESTED_REF" == *".."* ]]; then
+            echo "::error::Invalid Git ref format."
+            exit 1
+          fi
+
+      - name: Checkout repository at explicit ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: sdks/typescript/package-lock.json
+
+      - name: Install, verify, audit, and pack
+        id: pack
+        working-directory: sdks/typescript
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run typecheck
+          npm run build
+          npm test
+          npm audit --audit-level=high
+          node -e "const p=require('./package.json'); if(p.name!==process.env.EXPECTED_PACKAGE||p.version!==process.env.EXPECTED_VERSION) process.exit(1);"
+          mkdir -p out
+          npm pack --pack-destination out
+          TGZ="out/${EXPECTED_PACKAGE}-${EXPECTED_VERSION}.tgz"
+          test -f "$TGZ"
+          tar -tzf "$TGZ" | grep -qx "package/LICENSE"
+          tar -tzf "$TGZ" | grep -qx "package/NOTICE"
+          tar -tzf "$TGZ" | grep -qx "package/README.md"
+          TGZ_SHA="$(sha256sum "$TGZ" | awk '{print $1}')"
+          echo "Packed $TGZ sha256=$TGZ_SHA"
+          echo "tgz_sha256=$TGZ_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified npm tarball
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ts-sdk-1.0.0-npm
+          path: sdks/typescript/out/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-npm:
+    name: Publish to npm Registry
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/skin-cancer-ai
+    permissions:
+      id-token: write
+    steps:
+      - name: Set up Node.js 22 with npm registry target
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Download verified npm tarball
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ts-sdk-1.0.0-npm
+          path: dist/
+
+      # Bootstrap authentication for first publish (1.0.0):
+      # - NODE_AUTH_TOKEN (scoped Granular NPM_TOKEN) authenticates to registry.npmjs.org
+      # - id-token: write is used strictly for Sigstore provenance (--provenance)
+      # npm requires the package to exist before OIDC Trusted Publishing can be attached (use for 1.0.1+).
+      - name: Re-verify tarball checksum and publish to npm (public)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          EXPECTED_TGZ_SHA256: ${{ needs.build.outputs.tgz_sha256 }}
+        run: |
+          set -euo pipefail
+          TGZ="dist/${EXPECTED_PACKAGE}-${EXPECTED_VERSION}.tgz"
+          test -f "$TGZ"
+          printf '%s  %s\n' "$EXPECTED_TGZ_SHA256" "$TGZ" | sha256sum -c -
+          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
+            echo "::error::NPM_TOKEN secret is not configured in GitHub Environment 'npm'."
+            exit 1
+          fi
+          npm publish "$TGZ" --access public --provenance
