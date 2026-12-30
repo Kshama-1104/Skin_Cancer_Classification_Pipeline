@@ -43,7 +43,7 @@ import java.util.function.Function;
  * Thread-safe Java 17+ client for the Skin Cancer Classification AI Platform API.
  */
 public final class SkinCancerAIClient implements AutoCloseable {
-  public static final String SDK_VERSION = "0.1.0";
+  public static final String SDK_VERSION = "1.0.0";
   private static final String USER_AGENT = "skin-cancer-ai-java/" + SDK_VERSION;
   private static final Set<Integer> RETRYABLE_STATUS_CODES = Set.of(429, 502, 503, 504);
 

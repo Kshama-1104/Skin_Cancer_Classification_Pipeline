@@ -59,7 +59,7 @@ jobs:
           python -m venv /tmp/py-whl-check
           /tmp/py-whl-check/bin/pip install --no-deps dist/*.whl
           /tmp/py-whl-check/bin/pip install httpx pydantic
-          /tmp/py-whl-check/bin/python -c "import skin_cancer_ai; assert skin_cancer_ai.__version__ == '0.1.0'"
+          /tmp/py-whl-check/bin/python -c "import skin_cancer_ai; assert skin_cancer_ai.__version__ == '1.0.0'"
 
   typescript-sdk:
     name: TypeScript SDK (Node ${{ matrix.node-version }})
@@ -107,7 +107,7 @@ jobs:
             const esmNode = await import('skin-cancer-ai/node');
             const cjsRoot = require('skin-cancer-ai');
             const cjsNode = require('skin-cancer-ai/node');
-            if (esmRoot.SDK_VERSION !== '0.1.0' || cjsRoot.SDK_VERSION !== '0.1.0') process.exit(1);
+            if (esmRoot.SDK_VERSION !== '1.0.0' || cjsRoot.SDK_VERSION !== '1.0.0') process.exit(1);
             if (typeof esmNode.imageFromFile !== 'function' || typeof cjsNode.imageFromFile !== 'function') process.exit(1);
           "
           ! grep -E '(node:|from\s+"fs"|require\("fs"\)|from\s+"path"|require\("path"\))' dist/index.mjs dist/index.cjs
@@ -129,10 +129,10 @@ jobs:
             bash -c '
               set -euo pipefail
               mvn -B clean test package
-              JAR="target/skin-cancer-ai-0.1.0.jar"
+              JAR="target/skin-cancer-ai-1.0.0.jar"
               test -f "$JAR"
-              test -f target/skin-cancer-ai-0.1.0-sources.jar
-              test -f target/skin-cancer-ai-0.1.0-javadoc.jar
+              test -f target/skin-cancer-ai-1.0.0-sources.jar
+              test -f target/skin-cancer-ai-1.0.0-javadoc.jar
               jar tf "$JAR" | grep -qx "META-INF/LICENSE"
               jar tf "$JAR" | grep -qx "META-INF/NOTICE"
               mkdir -p /tmp/ex

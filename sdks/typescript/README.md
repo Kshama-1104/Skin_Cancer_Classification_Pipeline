@@ -1,6 +1,6 @@
 # Skin Cancer Classification AI TypeScript SDK
 
-> **Pre-Release Notice:** This SDK (`skin-cancer-ai` `0.1.0`) is currently **pre-release / unpublished** and is not yet available on public npm. Wait for explicit publication authorization before expecting `npm install skin-cancer-ai` from npm; until then, install locally from the repository directory or built tarball.
+> **Release Status:** `skin-cancer-ai` `1.0.0` (General Availability candidate, targeting API `1.2.6`). Package publication to npm is pending final release authorization; until published, install locally from the directory or built tarball.
 
 > **Research-Only Notice:** All endpoints serve academic research and educational workflows only. Responses are **not** certified clinical diagnoses.
 
@@ -17,7 +17,7 @@
 
 ## Installation
 
-### Local Pre-Release Installation (Available Now)
+### Local Installation (Available Now)
 
 ```bash
 # Install directly from the local SDK directory
@@ -27,11 +27,10 @@ npm install ./sdks/typescript
 cd sdks/typescript && npm run build && npm pack
 ```
 
-### Future npm Installation *(Pre-Release — Not Yet Published)*
+### npm Installation *(Once Published)*
 
 ```bash
-# Available ONLY after future authorized npm publication:
-npm install skin-cancer-ai
+npm install skin-cancer-ai@1.0.0
 ```
 
 ---

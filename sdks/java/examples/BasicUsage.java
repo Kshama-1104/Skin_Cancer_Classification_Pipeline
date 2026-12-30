@@ -19,7 +19,7 @@ import java.nio.file.Path;
  * <pre>{@code
  * export SKIN_CANCER_API_BASE_URL="https://api.example.com"
  * export SKIN_CANCER_API_KEY="<YOUR_API_KEY>"   # Optional for public calls; required for predict()
- * java -cp "target/skin-cancer-ai-0.1.0.jar:<jackson-jars>" examples/BasicUsage.java <image_path> [model_id]
+ * java -cp "target/skin-cancer-ai-1.0.0.jar:<jackson-jars>" examples/BasicUsage.java <image_path> [model_id]
  * }</pre>
  */
 public final class BasicUsage {

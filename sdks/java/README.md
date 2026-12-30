@@ -1,6 +1,6 @@
 # Skin Cancer Classification AI Java SDK
 
-> **Pre-Release Notice:** `ai.skincancer:skin-cancer-ai` (`0.1.0`) is currently **pre-release / unpublished** and is **not** yet published on Maven Central. Install locally from this directory (`mvn install`) or depend on the locally packaged JAR until official repository publication is authorized.
+> **Release Status:** `io.github.kshama-1104:skin-cancer-ai` (`1.0.0`) is prepared for General Availability (targeting API `1.2.6`). Package publication to Maven Central is pending final release authorization and GPG/Central Portal setup; until published, install locally from this directory (`mvn install`).
 
 > **Research-Only Notice:** All API endpoints serve academic research and educational workflows only and are **not** certified clinical diagnostics.
 
@@ -10,20 +10,20 @@
 
 - **Java:** **Java 17 (LTS)** or newer
 - **Maven coordinates:**
-  - `groupId`: `ai.skincancer`
+  - `groupId`: `io.github.kshama-1104`
   - `artifactId`: `skin-cancer-ai`
-  - `version`: `0.1.0`
+  - `version`: `1.0.0`
 - **HTTP & Runtime Dependencies:** Uses built-in `java.net.http.HttpClient` and RFC 7578 multipart streaming with `jackson-databind` + `jackson-datatype-jsr310` (all Apache License 2.0).
 
 ---
 
-## Local Pre-Release Installation
+## Installation
 
 ```xml
 <dependency>
-  <groupId>ai.skincancer</groupId>
+  <groupId>io.github.kshama-1104</groupId>
   <artifactId>skin-cancer-ai</artifactId>
-  <version>0.1.0</version>
+  <version>1.0.0</version>
 </dependency>
 ```
 
@@ -129,7 +129,7 @@ All SDK errors extend unchecked `SkinCancerAIException` (`getStatusCode()`, `get
 
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Both files are embedded as `META-INF/LICENSE` and `META-INF/NOTICE` inside the main JAR, sources JAR, and Javadoc JAR.
 
-### Pre-Release Packaging, Signing & Central Portal Configuration
+### Release Packaging, Signing & Central Portal Configuration
 
 `pom.xml` isolates GPG artifact signing (`maven-gpg-plugin` `3.2.7`) and Sonatype Central Portal deployment (`central-publishing-maven-plugin` `0.12.0`) inside an opt-in Maven profile (`-Prelease`). Ordinary local builds (`mvn clean test package` or `mvn clean verify`) do **not** require GPG keys or Central Portal tokens and never upload artifacts.
 

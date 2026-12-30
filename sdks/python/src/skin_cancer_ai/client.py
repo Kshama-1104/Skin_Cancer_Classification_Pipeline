@@ -65,7 +65,9 @@ def _normalize_base_url(raw_url: str) -> str:
     if parsed.username or parsed.password:
         raise ValidationError("base_url must not contain embedded URL credentials.")
     if parsed.query or parsed.fragment:
-        raise ValidationError("base_url must not contain query parameters or URL fragments.")
+        raise ValidationError(
+            "base_url must not contain query parameters or URL fragments."
+        )
     return cleaned
 
 
@@ -109,7 +111,8 @@ class SkinCancerAIClient:
             ``Retry-After``.
         max_retry_delay_seconds: Upper bound on any sleep induced by ``Retry-After`` or
             exponential backoff.
-        transport: Optional ``httpx.BaseTransport`` (for isolated testing/custom adapters).
+        transport: Optional ``httpx.BaseTransport`` (for isolated testing/custom
+            adapters).
         http_client: Optional caller-managed ``httpx.Client``.
         sleep_fn: Optional sleep callable used between retries (primarily for testing).
     """
@@ -127,7 +130,9 @@ class SkinCancerAIClient:
         http_client: Optional[httpx.Client] = None,
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
-        raw_base_url = base_url if base_url is not None else os.environ.get(ENV_BASE_URL, "")
+        raw_base_url = (
+            base_url if base_url is not None else os.environ.get(ENV_BASE_URL, "")
+        )
         if not raw_base_url or not raw_base_url.strip():
             raise ValidationError(
                 f"API base URL is required; pass base_url=... or set {ENV_BASE_URL}."
@@ -135,7 +140,9 @@ class SkinCancerAIClient:
         self._base_url = _normalize_base_url(raw_base_url)
 
         resolved_key = api_key if api_key is not None else os.environ.get(ENV_API_KEY)
-        self._api_key = resolved_key.strip() if resolved_key and resolved_key.strip() else None
+        self._api_key = (
+            resolved_key.strip() if resolved_key and resolved_key.strip() else None
+        )
 
         if max_retries < 0:
             raise ValidationError("max_retries must be >= 0.")
@@ -294,7 +301,8 @@ class SkinCancerAIClient:
                 if not is_last:
                     delay = self._compute_retry_delay(attempt, None)
                     LOGGER.warning(
-                        "Transient connection failure on %s %s (attempt %d/%d); retrying in %.2fs",
+                        "Transient connection failure on %s %s "
+                        "(attempt %d/%d); retrying in %.2fs",
                         method,
                         path,
                         attempt + 1,
@@ -305,7 +313,7 @@ class SkinCancerAIClient:
                     continue
                 raise APIConnectionError(safe_msg, secrets=(self._api_key,)) from exc
 
-            # GET /ready intentionally uses HTTP 503 with structured ReadinessResponse JSON.
+            # GET /ready intentionally returns HTTP 503 with ReadinessResponse JSON.
             if (
                 method == "GET"
                 and path == "/ready"
@@ -314,7 +322,11 @@ class SkinCancerAIClient:
             ):
                 return response
 
-            if allow_retry and response.status_code in _RETRYABLE_STATUS_CODES and not is_last:
+            if (
+                allow_retry
+                and response.status_code in _RETRYABLE_STATUS_CODES
+                and not is_last
+            ):
                 retry_after = _parse_retry_after(response.headers)
                 delay = self._compute_retry_delay(attempt, retry_after)
                 LOGGER.warning(
@@ -331,7 +343,9 @@ class SkinCancerAIClient:
 
             return response
 
-        raise APIConnectionError(f"Exhausted retries calling {method} {path}.", secrets=(self._api_key,))
+        raise APIConnectionError(
+            f"Exhausted retries calling {method} {path}.", secrets=(self._api_key,)
+        )
 
     @staticmethod
     def _is_structured_readiness_payload(response: httpx.Response) -> bool:
@@ -343,7 +357,9 @@ class SkinCancerAIClient:
             return False
         return "ready" in data and "database" in data
 
-    def _decode_json_model(self, response: httpx.Response, model_cls: type[_ModelT]) -> _ModelT:
+    def _decode_json_model(
+        self, response: httpx.Response, model_cls: type[_ModelT]
+    ) -> _ModelT:
         try:
             payload = response.json()
         except ValueError as exc:
@@ -380,7 +396,9 @@ class SkinCancerAIClient:
         response = self._request_with_retry("GET", "/ready", allow_retry=True)
         if response.status_code == 200:
             return self._decode_json_model(response, ReadinessResponse)
-        if response.status_code == 503 and self._is_structured_readiness_payload(response):
+        if response.status_code == 503 and self._is_structured_readiness_payload(
+            response
+        ):
             return self._decode_json_model(response, ReadinessResponse)
         self._raise_for_error_response(response)
         raise AssertionError("unreachable")  # pragma: no cover
@@ -393,7 +411,7 @@ class SkinCancerAIClient:
         return self._decode_json_model(response, ModelListResponse)
 
     def get_model(self, model_id: str) -> ModelMetadata:
-        """Retrieve detailed metadata for one verified model via ``GET /api/v1/models/{model_id}``."""
+        """Retrieve metadata for one model via ``GET /api/v1/models/{model_id}``."""
         if not isinstance(model_id, str):
             raise ValidationError("model_id must be a non-empty string.")
         cleaned_id = model_id.strip()
@@ -404,7 +422,9 @@ class SkinCancerAIClient:
         if any(ord(ch) <= 0x1F or ord(ch) == 0x7F for ch in cleaned_id):
             raise ValidationError("model_id must not contain ASCII control characters.")
         if any(sep in cleaned_id for sep in ("/", "\\", "?", "#")):
-            raise ValidationError("model_id must not contain path separators or query characters.")
+            raise ValidationError(
+                "model_id must not contain path separators or query characters."
+            )
         encoded_id = quote(cleaned_id, safe="-._~")
         response = self._request_with_retry(
             "GET",
@@ -446,13 +466,18 @@ class SkinCancerAIClient:
 
         if hasattr(image, "read") and callable(image.read):
             inferred_name = getattr(image, "name", None)
-            base_name = Path(inferred_name).name if isinstance(inferred_name, str) and inferred_name else "lesion.png"
+            base_name = (
+                Path(inferred_name).name
+                if isinstance(inferred_name, str) and inferred_name
+                else "lesion.png"
+            )
             resolved_name = filename or base_name
             resolved_ct = content_type or _guess_content_type(resolved_name)
             return resolved_name, image, resolved_ct
 
         raise ValidationError(
-            "image must be a file path (str/PathLike), bytes, or readable binary file-like object."
+            "image must be a file path (str/PathLike), bytes, "
+            "or readable binary file-like object."
         )
 
     def predict(
@@ -465,14 +490,15 @@ class SkinCancerAIClient:
     ) -> PredictionResponse:
         """Run skin lesion classification inference via ``POST /api/v1/predict``.
 
-        ``POST /api/v1/predict`` is authenticated with ``Authorization: Bearer <api_key>``
+        ``POST /api/v1/predict`` uses ``Authorization: Bearer <api_key>``
         (scope ``predict:write``) and is never automatically retried to avoid duplicate
         billing/usage records or rate-limit amplification.
         """
         self._ensure_open()
         if not self._api_key:
             raise AuthenticationError(
-                f"An API key is required for predictions; pass api_key=... or set {ENV_API_KEY}.",
+                "An API key is required for predictions; "
+                f"pass api_key=... or set {ENV_API_KEY}.",
                 error_code="authentication_failed",
             )
 
@@ -492,7 +518,9 @@ class SkinCancerAIClient:
                 content_type=content_type,
             )
             files = {"image": (upload_name, stream, upload_ct)}
-            data = {"model_id": cleaned_model_id} if cleaned_model_id is not None else None
+            data = (
+                {"model_id": cleaned_model_id} if cleaned_model_id is not None else None
+            )
             headers = {"Authorization": f"Bearer {self._api_key}"}
 
             try:
