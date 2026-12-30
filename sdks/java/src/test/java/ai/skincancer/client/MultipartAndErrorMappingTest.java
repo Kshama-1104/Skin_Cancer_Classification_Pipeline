@@ -12,6 +12,7 @@ import ai.skincancer.exceptions.RateLimitException;
 import ai.skincancer.exceptions.ServerException;
 import ai.skincancer.exceptions.SkinCancerAIException;
 import ai.skincancer.exceptions.ValidationException;
+import ai.skincancer.internal.MultipartBodyPublisher;
 import ai.skincancer.internal.SecretRedactor;
 import ai.skincancer.models.PredictionResponse;
 import com.sun.net.httpserver.HttpExchange;
@@ -19,7 +20,12 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -346,5 +352,111 @@ class MultipartAndErrorMappingTest {
 
     assertTrue(capturedBodies.get(3).contains("name=\"image\"; filename=\"upload.png\""));
     assertTrue(capturedBodies.get(3).contains("Content-Type: image/png"));
+  }
+
+  @Test
+  void boundsZeroByteReadsInMultipartStreamWithoutStackOverflow() {
+    InputStream alwaysZero =
+        new InputStream() {
+          @Override
+          public int read() {
+            return 0;
+          }
+
+          @Override
+          public int read(byte[] b, int off, int len) {
+            return 0;
+          }
+        };
+    assertThrows(
+        ValidationException.class,
+        () -> MultipartBodyPublisher.forInputStream(alwaysZero, "zero.png", "image/png", null));
+
+    // Returns a full initial 64 KiB chunk (so forInputStream succeeds), then returns 0 forever on body streaming.
+    InputStream chunkThenZero =
+        new InputStream() {
+          private boolean sentFirst;
+
+          @Override
+          public int read() {
+            return 0;
+          }
+
+          @Override
+          public int read(byte[] b, int off, int len) {
+            if (!sentFirst) {
+              sentFirst = true;
+              b[off] = (byte) 0x89;
+              return len;
+            }
+            return 0;
+          }
+        };
+    MultipartBodyPublisher pub =
+        MultipartBodyPublisher.forInputStream(chunkThenZero, "stall.png", "image/png", null);
+    java.util.concurrent.CompletableFuture<Void> done = new java.util.concurrent.CompletableFuture<>();
+    pub.bodyPublisher()
+        .subscribe(
+            new java.util.concurrent.Flow.Subscriber<>() {
+              @Override
+              public void onSubscribe(java.util.concurrent.Flow.Subscription s) {
+                s.request(Long.MAX_VALUE);
+              }
+
+              @Override
+              public void onNext(java.nio.ByteBuffer item) {}
+
+              @Override
+              public void onError(Throwable throwable) {
+                done.completeExceptionally(throwable);
+              }
+
+              @Override
+              public void onComplete() {
+                done.complete(null);
+              }
+            });
+    Throwable cause =
+        assertThrows(java.util.concurrent.ExecutionException.class, done::get).getCause();
+    assertInstanceOf(UncheckedIOException.class, cause);
+  }
+
+  @Test
+  void redactsApiKeyFromGetConnectionErrors() throws Exception {
+    String key = dummyApiKey();
+    HttpClient failingClient =
+        new HttpClient() {
+          @Override public java.util.Optional<java.net.CookieHandler> cookieHandler() { return java.util.Optional.empty(); }
+          @Override public java.util.Optional<java.time.Duration> connectTimeout() { return java.util.Optional.empty(); }
+          @Override public Redirect followRedirects() { return Redirect.NEVER; }
+          @Override public java.util.Optional<java.net.ProxySelector> proxy() { return java.util.Optional.empty(); }
+          @Override public javax.net.ssl.SSLContext sslContext() { return null; }
+          @Override public javax.net.ssl.SSLParameters sslParameters() { return null; }
+          @Override public java.util.Optional<java.net.Authenticator> authenticator() { return java.util.Optional.empty(); }
+          @Override public Version version() { return Version.HTTP_1_1; }
+          @Override public java.util.Optional<java.util.concurrent.Executor> executor() { return java.util.Optional.empty(); }
+          @Override public <T> HttpResponse<T> send(HttpRequest req, HttpResponse.BodyHandler<T> handler) throws IOException {
+            throw new IOException("upstream failure using Bearer " + key + " key=" + key);
+          }
+          @Override public <T> java.util.concurrent.CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest req, HttpResponse.BodyHandler<T> handler) {
+            return java.util.concurrent.CompletableFuture.failedFuture(new UnsupportedOperationException());
+          }
+          @Override public <T> java.util.concurrent.CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest req, HttpResponse.BodyHandler<T> handler, HttpResponse.PushPromiseHandler<T> p) {
+            return java.util.concurrent.CompletableFuture.failedFuture(new UnsupportedOperationException());
+          }
+        };
+    try (SkinCancerAIClient client =
+        SkinCancerAIClient.builder()
+            .baseUrl("https://api.example.com")
+            .apiKey(key)
+            .httpClient(failingClient)
+            .maxRetries(0)
+            .build()) {
+      ai.skincancer.exceptions.ApiConnectionException ex =
+          assertThrows(ai.skincancer.exceptions.ApiConnectionException.class, client::health);
+      assertFalse(ex.getMessage().contains(key));
+      assertFalse(ex.toString().contains(key));
+      assertTrue(ex.getMessage().contains("[REDACTED]"));
+    }
   }
 }

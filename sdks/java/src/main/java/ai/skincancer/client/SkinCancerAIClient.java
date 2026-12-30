@@ -78,6 +78,7 @@ public final class SkinCancerAIClient implements AutoCloseable {
       this.httpClient =
           HttpClient.newBuilder()
               .connectTimeout(config.connectTimeout())
+              .version(preferredHttpVersion(config.baseUrl()))
               .executor(managedExecutor)
               .build();
     }
@@ -273,9 +274,17 @@ public final class SkinCancerAIClient implements AutoCloseable {
     return UrlEncoding.validateModelId(modelId);
   }
 
+  static HttpClient.Version preferredHttpVersion(String baseUrl) {
+    // Avoid plaintext h2c Upgrade headers that servers like uvicorn/httptools reject with HTTP 400.
+    return baseUrl.regionMatches(true, 0, "http://", 0, 7)
+        ? HttpClient.Version.HTTP_1_1
+        : HttpClient.Version.HTTP_2;
+  }
+
   private PredictionResponse executePredictPost(MultipartBodyPublisher multipart) {
     HttpRequest request =
         HttpRequest.newBuilder(URI.create(config.baseUrl() + "/api/v1/predict"))
+            .version(preferredHttpVersion(config.baseUrl()))
             .timeout(config.requestTimeout())
             .header("Accept", "application/json")
             .header("Authorization", "Bearer " + config.apiKey())
@@ -317,6 +326,7 @@ public final class SkinCancerAIClient implements AutoCloseable {
       boolean isLast = attempt >= maxAttempts - 1;
       HttpRequest request =
           HttpRequest.newBuilder(URI.create(config.baseUrl() + path))
+              .version(preferredHttpVersion(config.baseUrl()))
               .timeout(config.requestTimeout())
               .header("Accept", "application/json")
               .header("User-Agent", USER_AGENT)
@@ -344,8 +354,10 @@ public final class SkinCancerAIClient implements AutoCloseable {
           sleepBeforeRetry(path, attempt, null);
           continue;
         }
-        throw new ApiConnectionException(
-            "Connection error on GET " + path + ": " + exc.getMessage(), exc, config.apiKey());
+        String detailMsg =
+            SecretRedactor.redact(
+                "Connection error on GET " + path + ": " + exc.getMessage(), config.apiKey());
+        throw new ApiConnectionException(detailMsg, exc, config.apiKey());
       }
 
       if (allowStructuredReady503

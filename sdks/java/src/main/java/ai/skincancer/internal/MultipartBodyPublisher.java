@@ -4,6 +4,7 @@ import ai.skincancer.exceptions.ValidationException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,6 +25,7 @@ import java.util.UUID;
  */
 public final class MultipartBodyPublisher {
   private static final int STREAM_CHUNK_BYTES = 64 * 1024;
+  private static final int MAX_CONSECUTIVE_ZERO_READS = 100;
   private static final Map<String, String> CONTENT_TYPES_BY_EXT =
       Map.of(
           ".png", "image/png",
@@ -251,6 +253,7 @@ public final class MultipartBodyPublisher {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] buf = new byte[STREAM_CHUNK_BYTES];
     int total = 0;
+    int zeroReads = 0;
     while (total < STREAM_CHUNK_BYTES) {
       int read = stream.read(buf, 0, buf.length - total);
       if (read == -1) {
@@ -259,6 +262,9 @@ public final class MultipartBodyPublisher {
       if (read > 0) {
         out.write(buf, 0, read);
         total += read;
+        zeroReads = 0;
+      } else if (++zeroReads >= MAX_CONSECUTIVE_ZERO_READS) {
+        throw new IOException("Image stream returned 0 bytes repeatedly without EOF.");
       }
     }
     return out.toByteArray();
@@ -309,17 +315,27 @@ public final class MultipartBodyPublisher {
       }
       if (!streamDone) {
         byte[] buf = new byte[STREAM_CHUNK_BYTES];
+        int zeroReads = 0;
         try {
-          int read = stream.read(buf);
-          if (read > 0) {
-            queued.add(read == buf.length ? buf : Arrays.copyOf(buf, read));
-            return true;
+          while (true) {
+            int read = stream.read(buf);
+            if (read > 0) {
+              queued.add(read == buf.length ? buf : Arrays.copyOf(buf, read));
+              return true;
+            }
+            if (read < 0) {
+              streamDone = true;
+              closeManagedIfNeeded();
+              break;
+            }
+            if (++zeroReads >= MAX_CONSECUTIVE_ZERO_READS) {
+              streamDone = true;
+              closeManagedIfNeeded();
+              throw new UncheckedIOException(
+                  new IOException(
+                      "Image stream returned 0 bytes repeatedly without EOF during multipart upload."));
+            }
           }
-          if (read == 0) {
-            return hasNext();
-          }
-          streamDone = true;
-          closeManagedIfNeeded();
         } catch (IOException exc) {
           streamDone = true;
           closeManagedIfNeeded();

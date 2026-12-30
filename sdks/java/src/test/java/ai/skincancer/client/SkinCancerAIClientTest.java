@@ -784,4 +784,71 @@ class SkinCancerAIClientTest {
       assertThrows(ServerException.class, () -> modelClient2.getModel("mobilenet_v3_large_vit8788"));
     }
   }
+
+  @Test
+  void usesHttp11WithoutH2cUpgradeForPlaintextHttpAndKeepsHttp2ForHttps() throws Exception {
+    assertEquals(
+        java.net.http.HttpClient.Version.HTTP_1_1,
+        SkinCancerAIClient.preferredHttpVersion("http://api.example.com"));
+    assertEquals(
+        java.net.http.HttpClient.Version.HTTP_1_1,
+        SkinCancerAIClient.preferredHttpVersion("HTTP://api.example.com"));
+    assertEquals(
+        java.net.http.HttpClient.Version.HTTP_2,
+        SkinCancerAIClient.preferredHttpVersion("https://api.example.com"));
+
+    List<String> upgradeHeaders = new CopyOnWriteArrayList<>();
+    List<String> protocols = new CopyOnWriteArrayList<>();
+    String baseUrl =
+        startServer(
+            exchange -> {
+              protocols.add(exchange.getProtocol());
+              upgradeHeaders.add(
+                  exchange.getRequestMethod()
+                      + " upgrade="
+                      + exchange.getRequestHeaders().getFirst("Upgrade")
+                      + " h2settings="
+                      + exchange.getRequestHeaders().getFirst("HTTP2-Settings"));
+              if ("/health".equals(exchange.getRequestURI().getPath())) {
+                sendJson(exchange, 200, healthJson());
+              } else {
+                exchange.getRequestBody().readAllBytes();
+                sendJson(
+                    exchange,
+                    200,
+                    """
+                    {
+                      "request_id": "req-h11",
+                      "model_id": "mobilenet_v3_large_vit8788",
+                      "architecture": "mobilenet_v3_large_256",
+                      "predicted_index": 0,
+                      "predicted_label": "benign",
+                      "label_mapping_verified": true,
+                      "confidence": 0.90,
+                      "probabilities": {"benign": 0.90, "malignant": 0.10},
+                      "inference_time_ms": 5.0,
+                      "timestamp": "2026-12-28T01:30:00Z",
+                      "disclaimer": "Research use only."
+                    }
+                    """);
+              }
+            });
+
+    try (SkinCancerAIClient client =
+        SkinCancerAIClient.builder()
+            .baseUrl(baseUrl)
+            .apiKey(dummyApiKey())
+            .maxRetries(0)
+            .build()) {
+      assertEquals("ok", client.health().status());
+      assertEquals("benign", client.predict(new byte[] {1, 2, 3, 4}, "sample.png").predictedLabel());
+    }
+
+    assertEquals(List.of("HTTP/1.1", "HTTP/1.1"), protocols);
+    assertEquals(
+        List.of(
+            "GET upgrade=null h2settings=null",
+            "POST upgrade=null h2settings=null"),
+        upgradeHeaders);
+  }
 }
