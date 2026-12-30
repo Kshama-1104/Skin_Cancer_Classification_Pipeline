@@ -1,0 +1,147 @@
+name: Publish Python SDK (TestPyPI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Explicit Git commit SHA or ref to build and publish to TestPyPI"
+        required: true
+        type: string
+        default: "a0c3b57931ccd81de06898f81f02701d4dff73f3"
+
+permissions: {}
+
+env:
+  EXPECTED_VERSION: "1.0.0"
+  EXPECTED_WHEEL_NAME: "skin_cancer_ai-1.0.0-py3-none-any.whl"
+  EXPECTED_WHEEL_SHA256: "04682bc8a9ef2ca4862c5ab04d274666ffc211543089d69034d52ae4c6a8bc3a"
+  EXPECTED_SDIST_NAME: "skin_cancer_ai-1.0.0.tar.gz"
+  EXPECTED_SDIST_SHA256: "5d5e2b85fdd50304ba68bda5e8d35487027a7f3af2c533dad45a488495eb8c28"
+
+jobs:
+  build:
+    name: Build & Verify Python 1.0.0 Artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Validate requested Git ref format
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REQUESTED_REF" =~ ^[A-Za-z0-9._/-]{1,128}$ ]] || [[ "$REQUESTED_REF" == *".."* ]]; then
+            echo "::error::Invalid Git ref format."
+            exit 1
+          fi
+          echo "Validated ref: $REQUESTED_REF"
+
+      - name: Checkout repository at explicit ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build and validation tools
+        run: python -m pip install --upgrade pip build twine
+
+      - name: Build Python wheel and source distribution
+        working-directory: sdks/python
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          python -m build
+          twine check --strict dist/*
+
+      - name: Verify version, LICENSE/NOTICE, and approved SHA-256 checksums (fail closed)
+        working-directory: sdks/python
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, os, tarfile, zipfile
+          from pathlib import Path
+
+          exp_ver = os.environ["EXPECTED_VERSION"]
+          exp_whl = os.environ["EXPECTED_WHEEL_NAME"]
+          exp_whl_sha = os.environ["EXPECTED_WHEEL_SHA256"]
+          exp_sdist = os.environ["EXPECTED_SDIST_NAME"]
+          exp_sdist_sha = os.environ["EXPECTED_SDIST_SHA256"]
+
+          whl_path = Path("dist") / exp_whl
+          sdist_path = Path("dist") / exp_sdist
+          dist_files = sorted(p.name for p in Path("dist").iterdir() if p.is_file())
+          assert dist_files == sorted([exp_whl, exp_sdist]), f"Unexpected dist files: {dist_files}"
+
+          with zipfile.ZipFile(whl_path) as zf:
+              names = set(zf.namelist())
+              assert f"skin_cancer_ai-{exp_ver}.dist-info/licenses/LICENSE" in names, "Wheel missing LICENSE"
+              assert f"skin_cancer_ai-{exp_ver}.dist-info/licenses/NOTICE" in names, "Wheel missing NOTICE"
+              meta = zf.read(f"skin_cancer_ai-{exp_ver}.dist-info/METADATA").decode("utf-8")
+              assert f"\nVersion: {exp_ver}\n" in meta, "Wheel version mismatch"
+
+          with tarfile.open(sdist_path, "r:gz") as tf:
+              names = set(tf.getnames())
+              prefix = f"skin_cancer_ai-{exp_ver}"
+              assert f"{prefix}/LICENSE" in names, "Sdist missing LICENSE"
+              assert f"{prefix}/NOTICE" in names, "Sdist missing NOTICE"
+
+          actual_whl_sha = hashlib.sha256(whl_path.read_bytes()).hexdigest()
+          actual_sdist_sha = hashlib.sha256(sdist_path.read_bytes()).hexdigest()
+          print(f"{exp_whl} sha256={actual_whl_sha}")
+          print(f"{exp_sdist} sha256={actual_sdist_sha}")
+
+          if actual_whl_sha != exp_whl_sha:
+              raise SystemExit(
+                  f"Wheel SHA-256 mismatch: expected {exp_whl_sha}, got {actual_whl_sha}"
+              )
+          if actual_sdist_sha != exp_sdist_sha:
+              raise SystemExit(
+                  f"Sdist SHA-256 mismatch: expected {exp_sdist_sha}, got {actual_sdist_sha}"
+              )
+          print("Artifact metadata, LICENSE/NOTICE, and SHA-256 checks PASSED.")
+          PY
+
+      - name: Upload verified Python 1.0.0 artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-sdk-1.0.0-testpypi
+          path: |
+            sdks/python/dist/${{ env.EXPECTED_WHEEL_NAME }}
+            sdks/python/dist/${{ env.EXPECTED_SDIST_NAME }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-testpypi:
+    name: Upload to TestPyPI (OIDC Trusted Publishing)
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/skin-cancer-ai
+    permissions:
+      id-token: write
+    steps:
+      - name: Download verified Python 1.0.0 artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: python-sdk-1.0.0-testpypi
+          path: dist/
+
+      - name: Re-verify SHA-256 checksums before TestPyPI upload (fail closed)
+        run: |
+          set -euo pipefail
+          cd dist
+          printf '%s  %s\n' "$EXPECTED_WHEEL_SHA256" "$EXPECTED_WHEEL_NAME" | sha256sum -c -
+          printf '%s  %s\n' "$EXPECTED_SDIST_SHA256" "$EXPECTED_SDIST_NAME" | sha256sum -c -
+
+      - name: Publish to TestPyPI via Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          attestations: true
+          skip-existing: false
