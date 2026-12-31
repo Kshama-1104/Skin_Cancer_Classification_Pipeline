@@ -128,14 +128,9 @@ jobs:
           # Single-pass build, test, sign (once), and stage (autoPublish=false — does NOT publish).
           mvn -B -Prelease clean deploy
           BASE="target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}"
-          for f in "${BASE}.jar" "${BASE}-sources.jar" "${BASE}-javadoc.jar"; do
+          for f in "${BASE}.jar" "${BASE}-sources.jar" "${BASE}-javadoc.jar" "${BASE}.pom"; do
+            test -f "$f"
             test -f "${f}.asc"
             gpg --verify "${f}.asc" "$f"
           done
-          test -f "${BASE}.pom.asc" || test -f pom.xml.asc
-          if [[ -f "${BASE}.pom.asc" ]]; then
-            gpg --verify "${BASE}.pom.asc" pom.xml
-          else
-            gpg --verify pom.xml.asc pom.xml
-          fi
           echo "Verified GPG signatures (.asc) for main JAR, sources JAR, javadoc JAR, and POM."
