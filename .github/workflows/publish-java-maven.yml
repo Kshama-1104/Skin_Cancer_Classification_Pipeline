@@ -7,7 +7,7 @@ on:
         description: "Explicit Git commit SHA or ref to build and stage to Maven Central"
         required: true
         type: string
-        default: "d8d3e7c52a29c43655ecd14d2293b1fff48c68f5"
+        default: "0c8697d7e2148d9e2abd43a88229fb52657a55bb"
 
 permissions: {}
 
@@ -61,8 +61,9 @@ jobs:
           test -f "$JAR"
           test -f "target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}-sources.jar"
           test -f "target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}-javadoc.jar"
-          jar tf "$JAR" | grep -qx "META-INF/LICENSE"
-          jar tf "$JAR" | grep -qx "META-INF/NOTICE"
+          jar tf "$JAR" > target/jar-contents.txt
+          grep -Fxq "META-INF/LICENSE" target/jar-contents.txt
+          grep -Fxq "META-INF/NOTICE" target/jar-contents.txt
           sha256sum target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}*.jar
 
   stage-maven-central:
@@ -91,18 +92,20 @@ jobs:
           server-username: "CENTRAL_USERNAME"
           server-password: "CENTRAL_PASSWORD"
 
-      # Staged-publication lifecycle (autoPublish=false in pom.xml):
-      # 1. `mvn -B -Prelease verify` builds, checks, and GPG-signs JAR/sources/javadoc/POM (.asc files).
-      # 2. Explicit check confirms all required .asc signatures exist before staging.
-      # 3. `mvn -B -Prelease deploy` uploads & validates the bundle in Central Portal STAGING ONLY.
-      # 4. Final production release to Maven Central requires manual approval/click in central.sonatype.com/publishing.
-      - name: Import GPG key, verify signatures, and stage bundle to Central Portal
+      # Single-pass staged-publication lifecycle (autoPublish=false in pom.xml):
+      # 1. Import GPG private key into an ephemeral 0700 GNUPGHOME and verify the expected fingerprint.
+      # 2. Run `mvn -B -Prelease clean deploy` ONCE so maven-gpg-plugin signs & attaches .asc files in
+      #    the same reactor build without double-signing, then stages to Central Portal (STAGING ONLY).
+      # 3. Verify all 4 detached .asc signatures (main JAR, sources JAR, javadoc JAR, and POM).
+      # 4. Final production release to Maven Central requires manual approval in central.sonatype.com/publishing.
+      - name: Import GPG key, sign once, stage bundle, and verify signatures
         working-directory: sdks/java
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          EXPECTED_GPG_FPR: "2DE42A23C443011AFFBB49E28C543E91DF7F7213"
         run: |
           set -euo pipefail
           for v in CENTRAL_USERNAME CENTRAL_PASSWORD GPG_PRIVATE_KEY MAVEN_GPG_PASSPHRASE; do
@@ -116,11 +119,18 @@ jobs:
           export GNUPGHOME
           trap 'rm -rf "$GNUPGHOME"' EXIT
           printf '%s' "$GPG_PRIVATE_KEY" | base64 --decode | gpg --batch --import
-          mvn -B -Prelease verify
+          ACTUAL_FPR="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+          if [[ "$ACTUAL_FPR" != "$EXPECTED_GPG_FPR" ]]; then
+            echo "::error::Imported GPG key fingerprint mismatch."
+            exit 1
+          fi
+          echo "Verified imported GPG signing key fingerprint: ${ACTUAL_FPR}"
+          # Single-pass build, test, sign (once), and stage (autoPublish=false — does NOT publish).
+          mvn -B -Prelease clean deploy
           BASE="target/${EXPECTED_ARTIFACT_ID}-${EXPECTED_VERSION}"
-          for f in "${BASE}.jar.asc" "${BASE}-sources.jar.asc" "${BASE}-javadoc.jar.asc" "${BASE}.pom.asc"; do
+          for f in "${BASE}.jar" "${BASE}-sources.jar" "${BASE}-javadoc.jar" "${BASE}.pom"; do
             test -f "$f"
+            test -f "${f}.asc"
+            gpg --verify "${f}.asc" "$f"
           done
           echo "Verified GPG signatures (.asc) for main JAR, sources JAR, javadoc JAR, and POM."
-          # Stage only (autoPublish=false in pom.xml — does NOT publish to Maven Central automatically).
-          mvn -B -Prelease deploy -DskipTests
