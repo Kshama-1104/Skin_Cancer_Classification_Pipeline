@@ -206,20 +206,25 @@ jobs:
           set -euo pipefail
           cosign verify "$DIGEST_REF" \
             --certificate-identity-regexp "$IDENTITY_REGEX" \
-            --certificate-oidc-issuer "$OIDC_ISSUER" > cosign-verify.json
+            --certificate-oidc-issuer "$OIDC_ISSUER" > cosign-verify.json 2> cosign-verify.err
+          cat cosign-verify.err
           python3 - <<'PY'
           import json, sys
           with open("cosign-verify.json", "r", encoding="utf-8") as fh:
               entries = json.load(fh)
+          with open("cosign-verify.err", "r", encoding="utf-8") as fh:
+              err_lower = fh.read().lower()
           if not isinstance(entries, list) or not entries:
               print("::error::cosign verify returned empty output")
               sys.exit(1)
           opt = entries[0].get("optional") or {}
-          tlog = opt.get("Bundle") or opt.get("tlogEntries") or opt.get("SignedEntryTimestamp")
-          if not tlog:
-              print("::error::Missing transparency log proof in cosign verify output")
+          tlog_v2 = bool(opt.get("Bundle") or opt.get("tlogEntries") or opt.get("SignedEntryTimestamp"))
+          tlog_v3 = "existence of the claims in the transparency log was verified" in err_lower
+          cert_v3 = "code-signing certificate was verified using trusted certificate authority certificates" in err_lower
+          if not (tlog_v2 or (tlog_v3 and cert_v3)):
+              print("::error::Missing transparency log / certificate verification proof in cosign verify output")
               sys.exit(1)
-          print(f"Cosign verified: identity={opt.get('Subject')}, issuer={opt.get('Issuer')}")
+          print(f"Cosign verified: mode={'v2' if tlog_v2 else 'v3'}, tlog_verified=True")
           PY
           gh attestation verify "oci://${DIGEST_REF}" \
             --repo Kshama-1104/Skin_Cancer_Classification_Pipeline \

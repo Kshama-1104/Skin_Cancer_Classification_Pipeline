@@ -200,14 +200,25 @@ def parse_cosign_verify_output(
     opt = entries[0].get("optional") or {}
     identity = str(opt.get("Subject") or "")
     issuer = str(opt.get("Issuer") or "")
-    tlog_present = bool(opt.get("Bundle") or opt.get("tlogEntries") or opt.get("SignedEntryTimestamp"))
-    identity_ok = is_trusted_workflow_identity(identity)
-    issuer_ok = issuer == TRUSTED_OIDC_ISSUER
+    tlog_v2 = bool(opt.get("Bundle") or opt.get("tlogEntries") or opt.get("SignedEntryTimestamp"))
+    tlog_v3 = "existence of the claims in the transparency log was verified" in combined_err
+    cert_v3 = "code-signing certificate was verified using trusted certificate authority certificates" in combined_err
 
-    if identity_ok and issuer_ok and tlog_present:
-        status = SIGNATURE_VALID
+    if identity or issuer or tlog_v2:
+        identity_ok = is_trusted_workflow_identity(identity)
+        issuer_ok = issuer == TRUSTED_OIDC_ISSUER
+        tlog_present = tlog_v2 or tlog_v3
+        status = SIGNATURE_VALID if (identity_ok and issuer_ok and tlog_present) else SIGNATURE_INVALID
     else:
-        status = SIGNATURE_INVALID
+        # Cosign v3.x leaves `optional` empty on stdout and enforces identity/issuer flags
+        # cryptographically, reporting tlog + CA cert checks on stderr.
+        critical = entries[0].get("critical") or {}
+        manifest_digest = str((critical.get("image") or {}).get("docker-manifest-digest") or "")
+        has_digest = bool(DIGEST_RE.match(manifest_digest))
+        identity_ok = has_digest and cert_v3
+        issuer_ok = has_digest and cert_v3
+        tlog_present = tlog_v3
+        status = SIGNATURE_VALID if (has_digest and tlog_v3 and cert_v3) else SIGNATURE_INVALID
 
     return {
         "status": status,
