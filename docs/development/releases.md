@@ -143,3 +143,59 @@ GitHub automatically generates `Source code (zip)` and `Source code (tar.gz)` fo
   - `linux/amd64` Manifest Digest: `sha256:edc8284aeaa31b4dcfd64114ec385abefe3450906fa5b627e08e5e5596c85872` (`443,408,237` B compressed)
   - ECR Basic `scanOnPush`: **`CRITICAL: 0, HIGH: 4, MEDIUM: 5, UNDEFINED: 3`** (non-reachable `util-linux` residual risk accepted for staging); Trivy `0.76.2`: **`CRITICAL: 0`**, `0` secrets.
 - **Note on Historical References:** The release branch retains its original name `release/1.2.5-staging` and the `1.2.5` section above remains preserved for historical traceability.
+
+---
+
+## 8. Signed GHCR API Release `1.2.7` (Tag `api-v1.2.7`)
+
+> **Important Distinction:** `api-v1.2.6` remains an untouched historical **unsigned** GHCR release (`sha256:9f0873997ee84cb0730c59b0691be670b8c9a838bdda41eac1a428f4f7f57e36`). `api-v1.2.7` is the first cryptographically **signed and attested** GHCR API container release. AWS ECS Fargate staging continues running `skin-cancer-ai-staging-api:5` (`1.2.6`, AWS ECR) unchanged.
+
+| Field | Verified Value |
+| :--- | :--- |
+| **API Version / Tag** | `1.2.7` / `api-v1.2.7` (annotated tag object `fe24e15cf8284bfa5b8fe86864374d372b88e56c`) |
+| **Source Commit** | `7bce4eff8fbb4c33372d21157ceda9b4d4317625` (PR #45 merge commit) |
+| **Workflow Run** | [`publish-ghcr.yml` run `53155764920`](https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/actions/runs/53155764920) *(build, push, SBOM, attestations & Cosign signing succeeded; in-workflow Cosign v3 stderr check fixed in follow-up PR)* |
+| **Image Reference** | `ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api:1.2.7` |
+| **OCI Index Digest** | `sha256:7557e2e31722cbe424935966ed2850189160c92e0b6809fc0511967604389b45` |
+| **`linux/amd64` Manifest** | `sha256:ad3dc439b095cf40de8c205c03888ca9f3a2a2d9a359afbd7ec3c998091f881f` |
+| **Attestation Manifest** | `sha256:2f071dfff808d41587254c33bd0a176c847f62b320e5512e9972d4d6e5a8d147` |
+| **Runtime User / Platform** | `appuser` (non-root) / `linux/amd64` |
+| **Cosign Keyless Verification** | **`SIGNATURE_VALID`** (`cosign v3.1.7`, SHA-256 `be12bfd0f59136ea1c044edbca976a15b448a931239c58e020edc90dd6721695`, claims validated, transparency log verified offline, CA cert verified) |
+| **OIDC Signer Identity** | `^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/tags/api-v[0-9]+\.[0-9]+\.[0-9]+$` (`https://token.actions.githubusercontent.com`) |
+| **SLSA Provenance v1** | **`PROVENANCE_VALID`** (`gh attestation verify --predicate-type https://slsa.dev/provenance/v1`, exit `0`) |
+| **Signed SPDX-2.3 SBOM** | **`SBOM_VALID`** (`gh attestation verify --predicate-type https://spdx.dev/Document`, exit `0`; `212` packages, `subject_matches_amd64: true`) |
+| **Independent Consumer Verifier** | `python scripts/verify_ghcr_consumer.py` → **`overall_status: PASS` (exit `0`)** |
+| **Runtime Validation** | Anonymous digest pull succeeded; Docker `HEALTHCHECK=healthy`; `RUNTIME_EXEC_USER=appuser`; `GET /health` `200` (`version: "1.2.7"`); `GET /ready` `200` (`mobilenet_v3_large_vit8788`, `cpu`); `GET /api/v1/models` `200` (`MobileNetV3-Large`, `sha256_verified: true`) |
+
+### Pull & Independent Verification Commands
+
+```bash
+# 1. Pull by immutable digest (no credentials required)
+docker pull --platform linux/amd64 \
+  ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:7557e2e31722cbe424935966ed2850189160c92e0b6809fc0511967604389b45
+
+# 2. Verify Cosign keyless signature & Rekor transparency log
+cosign verify \
+  ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:7557e2e31722cbe424935966ed2850189160c92e0b6809fc0511967604389b45 \
+  --certificate-identity-regexp '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/tags/api-v[0-9]+\.[0-9]+\.[0-9]+$' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'
+
+# 3. Verify GitHub OIDC-signed SLSA v1 provenance & SPDX-2.3 SBOM
+gh attestation verify \
+  oci://ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:7557e2e31722cbe424935966ed2850189160c92e0b6809fc0511967604389b45 \
+  --repo Kshama-1104/Skin_Cancer_Classification_Pipeline \
+  --predicate-type https://slsa.dev/provenance/v1
+
+gh attestation verify \
+  oci://ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:7557e2e31722cbe424935966ed2850189160c92e0b6809fc0511967604389b45 \
+  --repo Kshama-1104/Skin_Cancer_Classification_Pipeline \
+  --predicate-type https://spdx.dev/Document
+
+# 4. Run the repository's fail-closed consumer verifier
+python scripts/verify_ghcr_consumer.py \
+  --digest sha256:7557e2e31722cbe424935966ed2850189160c92e0b6809fc0511967604389b45 \
+  --expected-commit 7bce4eff8fbb4c33372d21157ceda9b4d4317625 \
+  --expected-version 1.2.7
+```
+
+> **Disclaimer:** Research-only AI platform (`MobileNetV3Large` model checkpoint `mobilenet_v3_large_vit8788`, not a Vision Transformer). Not intended for clinical diagnosis or medical screening.

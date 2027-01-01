@@ -182,6 +182,32 @@ class VerifyGhcrConsumerTests(unittest.TestCase):
             SIGNATURE_INVALID,
         )
 
+        v3_stdout = json.dumps(
+            [
+                {
+                    "critical": {
+                        "identity": {"docker-reference": f"ghcr.io/example/api@{SAMPLE_DIGEST}"},
+                        "image": {"docker-manifest-digest": SAMPLE_DIGEST},
+                        "type": "https://sigstore.dev/cosign/sign/v1",
+                    },
+                    "optional": {},
+                }
+            ]
+        )
+        v3_stderr_ok = (
+            "The following checks were performed on each of these signatures:\n"
+            "  - The cosign claims were validated\n"
+            "  - Existence of the claims in the transparency log was verified offline\n"
+            "  - The code-signing certificate was verified using trusted certificate authority certificates\n"
+        )
+        v3_ok = parse_cosign_verify_output(0, v3_stdout, v3_stderr_ok)
+        self.assertEqual(v3_ok["status"], SIGNATURE_VALID)
+        self.assertTrue(v3_ok["tlog_verified"])
+
+        # v3 without tlog proof must still fail closed.
+        v3_no_tlog = parse_cosign_verify_output(0, v3_stdout, "The cosign claims were validated\n")
+        self.assertEqual(v3_no_tlog["status"], SIGNATURE_INVALID)
+
     def test_classify_gh_attestation_and_overall_status(self) -> None:
         self.assertEqual(
             classify_gh_attestation_status(
