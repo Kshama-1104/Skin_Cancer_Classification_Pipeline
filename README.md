@@ -447,27 +447,32 @@ docker run --rm \
 
 The API health endpoint is accessible locally at `http://localhost:8000/health`. This local container runs standalone in development mode without production database connectivity and is strictly for academic research and educational use only — not a clinical diagnostic service.
 
-### Verify image signatures & provenance (`api-v1.2.7+`)
+### Verify image signatures, provenance & SBOM (`api-v1.2.7+`)
 
-Starting with releases built after Phase 2.5 (existing `api-v1.2.6` was published with unsigned Buildx OCI attestations only), published GHCR images are signed with keyless **Cosign (GitHub Actions OIDC)** and carry **GitHub artifact provenance attestations** (`actions/attest-build-provenance`):
+Released starting with **`api-v1.2.7`** (`sha256:7557e2e31722cbe424935966ed2850189160c92e0b6809fc0511967604389b45`; existing `api-v1.2.6` remains an untouched unsigned historical image), published GHCR images are signed with keyless **Cosign (GitHub Actions OIDC)** and carry **GitHub artifact attestations** for both **SLSA v1 provenance** (`actions/attest-build-provenance`) and **SPDX-2.3 SBOM** (`actions/attest`):
 
 ```bash
-# 1. Verify keyless Cosign image signature (enforces exact workflow identity from an API release tag & OIDC issuer)
-cosign verify \
-  ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:<actual-digest> \
+IMG="ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:7557e2e31722cbe424935966ed2850189160c92e0b6809fc0511967604389b45"
+
+# 1. Verify keyless Cosign image signature (exact release-tag workflow identity & OIDC issuer)
+cosign verify "$IMG" \
   --certificate-identity-regexp '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/tags/api-v[0-9]+\.[0-9]+\.[0-9]+$' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'
 
-# 2. Verify GitHub artifact build provenance attestation
-gh attestation verify \
-  oci://ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:<actual-digest> \
-  --owner Kshama-1104 \
-  --repo Kshama-1104/Skin_Cancer_Classification_Pipeline
+# 2. Verify GitHub OIDC-signed SLSA v1 provenance attestation
+gh attestation verify "oci://$IMG" \
+  --repo Kshama-1104/Skin_Cancer_Classification_Pipeline \
+  --predicate-type https://slsa.dev/provenance/v1
+
+# 3. Verify GitHub OIDC-signed SPDX-2.3 SBOM attestation
+gh attestation verify "oci://$IMG" \
+  --repo Kshama-1104/Skin_Cancer_Classification_Pipeline \
+  --predicate-type https://spdx.dev/Document
 ```
 
-- **Cosign signature** verifies that the exact image digest was signed by this repository's `publish-ghcr.yml` workflow via Sigstore/GitHub OIDC **from a valid `api-vMAJOR.MINOR.PATCH` release tag** (arbitrary branch builds are rejected and are not trusted releases).
-- **GitHub provenance attestation** verifies the build invocation and SLSA provenance stored in GitHub's Attestations API and pushed as an OCI referrer.
-- **Buildx SPDX SBOM** remains attached inside the image's OCI attestation manifest (unsigned in-toto JSON; not signed independently by the image signature).
+- **GHCR Documentation:** [GHCR_INSTALLATION.md](GHCR_INSTALLATION.md) · [GHCR_DEPLOYMENT.md](GHCR_DEPLOYMENT.md) · [GHCR_RELEASE_MATRIX.md](GHCR_RELEASE_MATRIX.md) · [GHCR_FINAL_AUDIT_REPORT.md](GHCR_FINAL_AUDIT_REPORT.md)
+- **Cosign signature** verifies that the exact image digest was signed by this repository's `publish-ghcr.yml` workflow via Sigstore/GitHub OIDC **from a valid `api-vMAJOR.MINOR.PATCH` release tag** (arbitrary branch builds are rejected).
+- **GitHub attestations** verify both SLSA v1 build provenance and the SPDX-2.3 SBOM stored in GitHub's Attestations API and pushed as OCI referrers.
 
 ---
 
