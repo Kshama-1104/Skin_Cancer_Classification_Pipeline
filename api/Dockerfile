@@ -32,19 +32,16 @@ RUN groupadd --system appgroup && useradd --system --gid appgroup --create-home 
     mkdir -p /models /app/api_research_storage /app/certs && \
     chown appuser:appgroup /app /models /app/api_research_storage
 
-# Install CPU-only PyTorch/torchvision strictly from the official PyTorch CPU index first,
-# install API/AWS dependencies, upgrade patched Python packages while validating compatibility via
-# `pip check`, and strip build-only `pip` / `ensurepip` from the final runtime image.
-COPY --chown=appuser:appgroup api/requirements.txt /app/api/requirements.txt
-RUN pip install --no-cache-dir --upgrade pip "setuptools>=84.1.0" "wheel>=0.46.2" && \
-    grep -E '^(torch|torchvision)([<>=!~ ]|$)' /app/api/requirements.txt > /tmp/torch-cpu.txt && \
-    grep -Ev '^(torch|torchvision)([<>=!~ ]|$)' /app/api/requirements.txt > /tmp/reqs-core.txt && \
-    pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu -r /tmp/torch-cpu.txt && \
-    pip install --no-cache-dir -r /tmp/reqs-core.txt && \
-    pip install --no-cache-dir --upgrade "filelock>=4.3.0" "jaraco.context>=6.1.0" "setuptools>=84.1.0" "wheel>=0.46.2" && \
+# Install hash-verified CPU-only PyTorch/torchvision strictly from the official PyTorch CPU index,
+# install hash-verified API runtime dependencies from PyPI (excluding dev/test-only pytest & httpx),
+# validate dependency closure via `pip check`, and strip build-only `pip` / `ensurepip`.
+COPY --chown=appuser:appgroup api/requirements-torch-cpu.lock /app/api/requirements-torch-cpu.lock
+COPY --chown=appuser:appgroup api/requirements.lock /app/api/requirements.lock
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu --require-hashes --no-deps -r /app/api/requirements-torch-cpu.lock && \
+    pip install --no-cache-dir --index-url https://pypi.org/simple --require-hashes --no-deps -r /app/api/requirements.lock && \
     pip check && \
     python -m pip uninstall -y pip && \
-    rm -rf /usr/local/lib/python3.11/ensurepip /tmp/torch-cpu.txt /tmp/reqs-core.txt
+    rm -rf /usr/local/lib/python3.11/ensurepip
 
 # Bundle official AWS RDS global CA certificates for PostgreSQL sslmode=verify-full and verify pinned SHA-256 + PEM store.
 # When AWS rotates global-bundle.pem, refresh and review the pinned digest intentionally.

@@ -1,0 +1,11 @@
+# Hash-verified CPU-only PyTorch wheels for Python 3.11 / linux/amd64.
+# Generated deterministically from verified api-v1.2.7 inventory (zero blind upgrades).
+# Index: https://download.pytorch.org/whl/cpu
+# Install: pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu --require-hashes --no-deps -r api/requirements-torch-cpu.lock
+
+torch==2.13.0+cpu \
+    --hash=sha256:10717d8b3b67c45a4788bf7ffc0bab1ea1e5ebbedd24466be6100102d141fac1 \
+    --hash=sha256:6746dbcbeb526eb61330b76b41ff1b4eb848951103a892eeb080dfa2b264667b
+torchvision==0.28.0+cpu \
+    --hash=sha256:1dad604dfc0177ecebe0891bd9701fe2c62ec3f7819a247be541b3fb6effee99 \
+    --hash=sha256:7b6667fd0172463be2a271fb0dbd44b31a7891afd549a66208613ce4cdd79f88

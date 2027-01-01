@@ -48,3 +48,23 @@ api\.venv\Scripts\python.exe -m pytest -c api\pytest.ini api\tests -m "not real_
 # PostgreSQL & Alembic migration integration test
 api\.venv\Scripts\python.exe -m pytest -c api\pytest.ini api\tests -m "postgres" -v
 ```
+
+## Reproducible Hash-Verified Dependency Locks (`linux/amd64`, Python `3.11`)
+
+Docker (`api/Dockerfile`) and GitHub Actions (`.github/workflows/backend-ci.yml`) install strictly disjoint, SHA-256-verified lockfiles generated from the verified `api-v1.2.7` runtime inventory:
+
+| Lockfile | Index URL | Contents | Installed In |
+| :--- | :--- | :--- | :--- |
+| `api/requirements-torch-cpu.lock` | `https://download.pytorch.org/whl/cpu` | `torch==2.13.0+cpu`, `torchvision==0.28.0+cpu` (`2` wheels) | Docker + CI |
+| `api/requirements.lock` | `https://pypi.org/simple` | All API runtime direct & transitive deps (`61` packages, incl. `filelock`, `setuptools`, `wheel`, `pillow`, `numpy`) | Docker + CI |
+| `api/requirements-dev.lock` | `https://pypi.org/simple` | CI/test-only deps (`pytest`, `httpx`, and non-runtime transitives; `7` packages) | CI only |
+
+```bash
+# Exact container/CI install pattern (zero floating upgrades, zero index confusion)
+pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu --require-hashes --no-deps -r api/requirements-torch-cpu.lock
+pip install --no-cache-dir --index-url https://pypi.org/simple --require-hashes --no-deps -r api/requirements.lock
+pip install --no-cache-dir --index-url https://pypi.org/simple --require-hashes --no-deps -r api/requirements-dev.lock  # CI/testing only
+pip check
+```
+
+For **local Windows/macOS ARM64 development**, continue using `api/requirements.txt` (plus `api/requirements-dev.txt` for tests), because the `.lock` hashes target `linux/amd64` Python `3.11`. When updating dependencies, regenerate all three locks cleanly against Python `3.11` (`linux/amd64`) and verify zero package overlap, `pip check`, API tests, and a clean Docker build.
