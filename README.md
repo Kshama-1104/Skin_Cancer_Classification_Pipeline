@@ -428,6 +428,25 @@ docker run --rm -p 8000:8000 ghcr.io/kshama-1104/skin-cancer-classification-pipe
 docker buildx imagetools inspect ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api:1.2.6
 ```
 
+### Pull by immutable digest
+
+Version tags (such as `:1.2.6`) are convenient for ordinary usage, while digest-pinned references identify one specific immutable image — improving reproducibility and protecting consumers against unexpected tag movement. The example below targets the verified `api-v1.2.6` release image:
+
+```bash
+docker pull --platform linux/amd64 \
+  ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:9f0873997ee84cb0730c59b0691be670b8c9a838bdda41eac1a428f4f7f57e36
+```
+
+Run the same immutable reference locally:
+
+```bash
+docker run --rm \
+  -p 8000:8000 \
+  ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:9f0873997ee84cb0730c59b0691be670b8c9a838bdda41eac1a428f4f7f57e36
+```
+
+The API health endpoint is accessible locally at `http://localhost:8000/health`. This local container runs standalone in development mode without production database connectivity and is strictly for academic research and educational use only — not a clinical diagnostic service.
+
 ---
 
 ## Contributing
