@@ -452,10 +452,10 @@ The API health endpoint is accessible locally at `http://localhost:8000/health`.
 Starting with releases built after Phase 2.5 (existing `api-v1.2.6` was published with unsigned Buildx OCI attestations only), published GHCR images are signed with keyless **Cosign (GitHub Actions OIDC)** and carry **GitHub artifact provenance attestations** (`actions/attest-build-provenance`):
 
 ```bash
-# 1. Verify keyless Cosign image signature (enforces exact workflow identity & OIDC issuer)
+# 1. Verify keyless Cosign image signature (enforces exact workflow identity from an API release tag & OIDC issuer)
 cosign verify \
   ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api@sha256:<actual-digest> \
-  --certificate-identity-regexp '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/(tags/api-v.+|heads/.+)$' \
+  --certificate-identity-regexp '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/tags/api-v[0-9]+\.[0-9]+\.[0-9]+$' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'
 
 # 2. Verify GitHub artifact build provenance attestation
@@ -465,7 +465,7 @@ gh attestation verify \
   --repo Kshama-1104/Skin_Cancer_Classification_Pipeline
 ```
 
-- **Cosign signature** verifies that the exact image digest was signed by this repository's `publish-ghcr.yml` workflow via Sigstore/GitHub OIDC.
+- **Cosign signature** verifies that the exact image digest was signed by this repository's `publish-ghcr.yml` workflow via Sigstore/GitHub OIDC **from a valid `api-vMAJOR.MINOR.PATCH` release tag** (arbitrary branch builds are rejected and are not trusted releases).
 - **GitHub provenance attestation** verifies the build invocation and SLSA provenance stored in GitHub's Attestations API and pushed as an OCI referrer.
 - **Buildx SPDX SBOM** remains attached inside the image's OCI attestation manifest (unsigned in-toto JSON; not signed independently by the image signature).
 

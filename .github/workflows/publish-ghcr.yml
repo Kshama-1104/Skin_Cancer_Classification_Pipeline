@@ -37,6 +37,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ github.event.inputs.api_tag }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
@@ -47,6 +49,11 @@ jobs:
 
           if [[ ! "$API_TAG" =~ ^api-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "::error::Invalid API tag '$API_TAG'. Expected format: api-vMAJOR.MINOR.PATCH (e.g. api-v1.2.6)."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]] || [[ "$GITHUB_REF" != "refs/tags/${API_TAG}" ]]; then
+            echo "::error::GHCR release signing is restricted to exact API release tags. Got ref_type='${GITHUB_REF_TYPE}', ref='${GITHUB_REF}', expected 'refs/tags/${API_TAG}'."
             exit 1
           fi
 
@@ -182,7 +189,7 @@ jobs:
             echo '```bash'
             echo "docker pull --platform linux/amd64 ${DIGEST_REF}"
             echo "cosign verify ${DIGEST_REF} \\"
-            echo "  --certificate-identity-regexp '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/(tags/api-v.+|heads/.+)$' \\"
+            echo "  --certificate-identity-regexp '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/tags/api-v[0-9]+\.[0-9]+\.[0-9]+$' \\"
             echo "  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'"
             echo "gh attestation verify oci://${DIGEST_REF} --owner Kshama-1104 --repo Kshama-1104/Skin_Cancer_Classification_Pipeline"
             echo '```'
