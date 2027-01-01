@@ -1,0 +1,4 @@
+# Development & CI test-only dependencies for the Core AI Platform API.
+# Excluded from production runtime images; install alongside api/requirements.txt for local tests.
+pytest>=8.3.0
+httpx>=0.27.0
