@@ -28,6 +28,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - name: Validate API tag and derive immutable image version
         id: meta
@@ -35,6 +37,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ github.event.inputs.api_tag }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
@@ -45,6 +49,11 @@ jobs:
 
           if [[ ! "$API_TAG" =~ ^api-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "::error::Invalid API tag '$API_TAG'. Expected format: api-vMAJOR.MINOR.PATCH (e.g. api-v1.2.6)."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]] || [[ "$GITHUB_REF" != "refs/tags/${API_TAG}" ]]; then
+            echo "::error::GHCR release signing is restricted to exact API release tags. Got ref_type='${GITHUB_REF_TYPE}', ref='${GITHUB_REF}', expected 'refs/tags/${API_TAG}'."
             exit 1
           fi
 
@@ -117,17 +126,51 @@ jobs:
             org.opencontainers.image.version=${{ steps.meta.outputs.app_version }}
             org.opencontainers.image.licenses=Apache-2.0
 
+      - name: Validate published immutable image digest
+        id: digest
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Missing or invalid published image digest: '${IMAGE_DIGEST}'."
+            exit 1
+          fi
+          echo "digest=${IMAGE_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "digest_ref=${IMAGE_NAME}@${IMAGE_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Validated immutable image reference: ${IMAGE_NAME}@${IMAGE_DIGEST}"
+
+      - name: Attest build provenance (GitHub OIDC + Sigstore)
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign published immutable image digest with Cosign keyless OIDC
+        env:
+          DIGEST_REF: ${{ steps.digest.outputs.digest_ref }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "$DIGEST_REF"
+          echo "Signed immutable image digest: ${DIGEST_REF}"
+
       - name: Write GHCR publication summary
         env:
           API_TAG: ${{ steps.meta.outputs.api_tag }}
           APP_VERSION: ${{ steps.meta.outputs.app_version }}
           IMAGE_REF: ${{ steps.meta.outputs.image_ref }}
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ steps.digest.outputs.digest }}
+          DIGEST_REF: ${{ steps.digest.outputs.digest_ref }}
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: |
           set -euo pipefail
           {
-            echo "## GHCR API Image Published"
+            echo "## GHCR API Image Published (Signed & Attested)"
             echo ""
             echo "| Field | Value |"
             echo "| :--- | :--- |"
@@ -136,12 +179,19 @@ jobs:
             echo "| **Platform** | \`linux/amd64\` |"
             echo "| **Image reference** | \`${IMAGE_REF}\` |"
             echo "| **Digest** | \`${IMAGE_DIGEST}\` |"
+            echo "| **Immutable ref** | \`${DIGEST_REF}\` |"
             echo "| **Source commit** | \`${SOURCE_SHA}\` |"
+            echo "| **Signing** | Cosign keyless (GitHub Actions OIDC) |"
+            echo "| **Provenance** | GitHub Artifact Attestation (\`actions/attest-build-provenance\`) |"
+            echo "| **SBOM** | Buildx SPDX-2.3 OCI attestation manifest (unsigned) |"
             echo ""
             echo "### Pull & Verify"
             echo '```bash'
-            echo "docker pull ${IMAGE_REF}"
-            echo "docker buildx imagetools inspect ${IMAGE_REF}"
+            echo "docker pull --platform linux/amd64 ${DIGEST_REF}"
+            echo "cosign verify ${DIGEST_REF} \\"
+            echo "  --certificate-identity-regexp '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/tags/api-v[0-9]+\.[0-9]+\.[0-9]+$' \\"
+            echo "  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'"
+            echo "gh attestation verify oci://${DIGEST_REF} --owner Kshama-1104 --repo Kshama-1104/Skin_Cancer_Classification_Pipeline"
             echo '```'
             echo ""
             echo "> **Note:** GHCR is the container distribution channel. AWS ECR remains the separate AWS ECS Fargate deployment registry."
