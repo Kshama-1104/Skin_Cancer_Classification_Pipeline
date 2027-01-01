@@ -171,3 +171,80 @@ resource "aws_cloudwatch_metric_alarm" "api_cpu_high" {
     ServiceName = aws_ecs_service.api[0].name
   }
 }
+
+resource "aws_cloudwatch_metric_alarm" "alb_elb_5xx" {
+  count               = var.enable_ephemeral_runtime ? 1 : 0
+  alarm_name          = "${local.name_prefix}-alb-elb-5xx"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 2
+  metric_name         = "HTTPCode_ELB_5XX_Count"
+  namespace           = "AWS/ApplicationELB"
+  period              = 60
+  statistic           = "Sum"
+  threshold           = 5
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "ALB itself returning HTTP 5xx responses (e.g. target timeouts or capacity exhaustion)"
+  alarm_actions       = local.alarm_actions
+
+  dimensions = {
+    LoadBalancer = aws_lb.api[0].arn_suffix
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "rds_connections_high" {
+  count               = var.enable_ephemeral_runtime ? 1 : 0
+  alarm_name          = "${local.name_prefix}-rds-connections-high"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 3
+  metric_name         = "DatabaseConnections"
+  namespace           = "AWS/RDS"
+  period              = 60
+  statistic           = "Average"
+  threshold           = 70
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "RDS PostgreSQL connections reached 70 (approaching db.t4g.micro connection limit)"
+  alarm_actions       = local.alarm_actions
+
+  dimensions = {
+    DBInstanceIdentifier = aws_db_instance.postgres[0].identifier
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "rds_freeable_memory_low" {
+  count               = var.enable_ephemeral_runtime ? 1 : 0
+  alarm_name          = "${local.name_prefix}-rds-freeable-memory-low"
+  comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 3
+  metric_name         = "FreeableMemory"
+  namespace           = "AWS/RDS"
+  period              = 60
+  statistic           = "Average"
+  threshold           = 134217728 # 128 MiB
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "RDS PostgreSQL freeable memory dropped below 128 MiB"
+  alarm_actions       = local.alarm_actions
+
+  dimensions = {
+    DBInstanceIdentifier = aws_db_instance.postgres[0].identifier
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "api_running_tasks_low" {
+  count               = var.enable_ephemeral_runtime && var.api_desired_count > 0 ? 1 : 0
+  alarm_name          = "${local.name_prefix}-api-running-tasks-low"
+  comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "RunningTaskCount"
+  namespace           = "ECS/ContainerInsights"
+  period              = 60
+  statistic           = "Minimum"
+  threshold           = var.api_desired_count
+  treat_missing_data  = "breaching"
+  alarm_description   = "ECS API running task count dropped below desired count"
+  alarm_actions       = local.alarm_actions
+
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main[0].name
+    ServiceName = aws_ecs_service.api[0].name
+  }
+}

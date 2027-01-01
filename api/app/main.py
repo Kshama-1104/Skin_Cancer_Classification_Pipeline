@@ -212,7 +212,12 @@ def _register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
         req_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
-        LOGGER.exception("Unhandled server exception (request_id=%s): %s", req_id, exc)
+        # Emit exception class only (never raw exception text) to prevent credential/DSN leakage in logs.
+        LOGGER.error(
+            "Unhandled server exception (request_id=%s, error_type=%s)",
+            req_id,
+            type(exc).__name__,
+        )
         body = ErrorResponse(
             error_code="internal_server_error",
             message="An unexpected internal server error occurred.",
