@@ -1,10 +1,12 @@
 # Phase 2.6 to Phase 5 Baseline Audit
 
+> **Reconciliation Note (`2027-01-01`):** Historical baseline originally captured at `577edf232247212c40a2e8f1f2efffc463ab4036` (post-PR #39). Current verified `origin/main` is **`e810372c6276ae13eaffefb2023c4b25f69184f0`** (post-PR #50 & PR #51). See [`PHASE_2_6_TO_5_EXECUTION_TRACKER.md`](PHASE_2_6_TO_5_EXECUTION_TRACKER.md) for current milestone statuses and post-merge CI evidence. Live AWS ECS/RDS/ALB/CloudWatch state below reflects historical audit points and should be revalidated before any production change.
+
 - **Audit Date (UTC):** `2027-01-01`
 - **Repository:** `Kshama-1104/Skin_Cancer_Classification_Pipeline`
-- **Current `origin/main`:** `577edf232247212c40a2e8f1f2efffc463ab4036` (includes merged PR #39)
-- **Open PRs:** `0`
-- **Live AWS Staging (`ap-southeast-2`):** `skin-cancer-ai-staging-api:5` (`ACTIVE`, `desired=1`, `running=1`), `skin-cancer-ai-staging-worker:3` (`ACTIVE`, `desired=0`, `running=0`).
+- **Original Baseline `origin/main` (historical):** `577edf232247212c40a2e8f1f2efffc463ab4036` (includes merged PR #39)
+- **Current Verified `origin/main`:** `e810372c6276ae13eaffefb2023c4b25f69184f0` (includes merged PRs #39–#51)
+- **Historical AWS Staging Snapshot (`ap-southeast-2`, needs revalidation before prod changes):** `skin-cancer-ai-staging-api:5` (`ACTIVE`), `skin-cancer-ai-staging-worker:3` (`ACTIVE`, `desired=0`, `running=0`).
 
 ## 1. Completed Milestones & Supporting Evidence
 
