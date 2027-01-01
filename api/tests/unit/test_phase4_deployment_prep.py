@@ -807,10 +807,21 @@ def test_dockerfile_dockerignore_and_alembic_tls_readiness(
     assert '"--timeout-keep-alive", "75"' in dockerfile_text
     assert "apt-get upgrade -y --no-install-recommends" in dockerfile_text
     assert "rm -rf /var/lib/apt/lists/*" in dockerfile_text
-    assert "filelock>=4.3.0" in dockerfile_text
-    assert "jaraco.context>=6.1.0" in dockerfile_text
-    assert "setuptools>=84.1.0" in dockerfile_text
-    assert "wheel>=0.46.2" in dockerfile_text
+    # Floating imperative upgrades are replaced by hash-verified lockfiles.
+    assert "filelock>=4.3.0" not in dockerfile_text
+    assert "jaraco.context>=6.1.0" not in dockerfile_text
+    assert "setuptools>=84.1.0" not in dockerfile_text
+    assert "wheel>=0.46.2" not in dockerfile_text
+    assert "--require-hashes --no-deps -r /app/api/requirements-torch-cpu.lock" in dockerfile_text
+    assert "--require-hashes --no-deps -r /app/api/requirements.lock" in dockerfile_text
+    requirements_lock_text = (REPO_ROOT / "api" / "requirements.lock").read_text(encoding="utf-8")
+    for pinned in (
+        "filelock==4.7.0",
+        "jaraco.context==6.1.2",
+        "setuptools==84.2.1",
+        "wheel==0.48.0",
+    ):
+        assert f"{pinned} \\" in requirements_lock_text or f"\n{pinned}\n" in requirements_lock_text
     assert "pip check" in dockerfile_text
     assert "python -m pip uninstall -y pip" in dockerfile_text
     assert "ARG APP_VERSION=0.0.0-dev" in dockerfile_text
