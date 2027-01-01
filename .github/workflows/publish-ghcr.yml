@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       api_tag:
-        description: "Immutable API release tag to build and publish (format: api-vMAJOR.MINOR.PATCH, e.g. api-v1.2.6)"
+        description: "Immutable API release tag to build and publish (format: api-vMAJOR.MINOR.PATCH, e.g. api-v1.2.7)"
         required: true
         type: string
   push:
@@ -23,7 +23,7 @@ env:
 
 jobs:
   publish:
-    name: Build, Attest & Publish linux/amd64 API Image to GHCR
+    name: Build, Attest, Sign & Verify linux/amd64 API Image (GHCR)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -48,7 +48,7 @@ jobs:
           fi
 
           if [[ ! "$API_TAG" =~ ^api-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            echo "::error::Invalid API tag '$API_TAG'. Expected format: api-vMAJOR.MINOR.PATCH (e.g. api-v1.2.6)."
+            echo "::error::Invalid API tag '$API_TAG'. Expected format: api-vMAJOR.MINOR.PATCH (e.g. api-v1.2.7)."
             exit 1
           fi
 
@@ -102,7 +102,7 @@ jobs:
           fi
           echo "Confirmed tag does not exist yet: ${TARGET_IMAGE}"
 
-      - name: Build and push linux/amd64 image with SBOM and provenance attestations
+      - name: Build and push linux/amd64 image with Buildx SBOM and provenance manifests
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -140,12 +140,49 @@ jobs:
           echo "digest_ref=${IMAGE_NAME}@${IMAGE_DIGEST}" >> "$GITHUB_OUTPUT"
           echo "Validated immutable image reference: ${IMAGE_NAME}@${IMAGE_DIGEST}"
 
+      - name: Generate SPDX-2.3 JSON SBOM from published digest
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.digest.outputs.digest_ref }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+
+      - name: Validate generated SPDX SBOM document
+        id: sbom
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+          with open("sbom.spdx.json", "r", encoding="utf-8") as fh:
+              doc = json.load(fh)
+          ver = str(doc.get("spdxVersion") or "")
+          spdx_id = doc.get("SPDXID")
+          pkgs = doc.get("packages")
+          if not ver.startswith("SPDX-") or not spdx_id or not isinstance(pkgs, list) or len(pkgs) == 0:
+              print(f"::error::Invalid SPDX SBOM: version={ver!r}, SPDXID={spdx_id!r}, packages={len(pkgs) if isinstance(pkgs, list) else None}")
+              sys.exit(1)
+          print(f"Validated SPDX SBOM: version={ver}, packages={len(pkgs)}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"spdx_version={ver}\n")
+              out.write(f"package_count={len(pkgs)}\n")
+          PY
+
       - name: Attest build provenance (GitHub OIDC + Sigstore)
-        id: attest
+        id: attest_prov
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest SPDX SBOM (GitHub OIDC + Sigstore)
+        id: attest_sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          sbom-path: sbom.spdx.json
           push-to-registry: true
 
       - name: Install Cosign
@@ -159,6 +196,38 @@ jobs:
           cosign sign --yes "$DIGEST_REF"
           echo "Signed immutable image digest: ${DIGEST_REF}"
 
+      - name: Verify Cosign signature, signer identity, transparency log, and GitHub attestations
+        env:
+          DIGEST_REF: ${{ steps.digest.outputs.digest_ref }}
+          GH_TOKEN: ${{ github.token }}
+          IDENTITY_REGEX: '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/tags/api-v[0-9]+\.[0-9]+\.[0-9]+$'
+          OIDC_ISSUER: 'https://token.actions.githubusercontent.com'
+        run: |
+          set -euo pipefail
+          cosign verify "$DIGEST_REF" \
+            --certificate-identity-regexp "$IDENTITY_REGEX" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" > cosign-verify.json
+          python3 - <<'PY'
+          import json, sys
+          with open("cosign-verify.json", "r", encoding="utf-8") as fh:
+              entries = json.load(fh)
+          if not isinstance(entries, list) or not entries:
+              print("::error::cosign verify returned empty output")
+              sys.exit(1)
+          opt = entries[0].get("optional") or {}
+          tlog = opt.get("Bundle") or opt.get("tlogEntries") or opt.get("SignedEntryTimestamp")
+          if not tlog:
+              print("::error::Missing transparency log proof in cosign verify output")
+              sys.exit(1)
+          print(f"Cosign verified: identity={opt.get('Subject')}, issuer={opt.get('Issuer')}")
+          PY
+          gh attestation verify "oci://${DIGEST_REF}" \
+            --repo Kshama-1104/Skin_Cancer_Classification_Pipeline \
+            --predicate-type "https://slsa.dev/provenance/v1"
+          gh attestation verify "oci://${DIGEST_REF}" \
+            --repo Kshama-1104/Skin_Cancer_Classification_Pipeline \
+            --predicate-type "https://spdx.dev/Document"
+
       - name: Write GHCR publication summary
         env:
           API_TAG: ${{ steps.meta.outputs.api_tag }}
@@ -167,10 +236,12 @@ jobs:
           IMAGE_DIGEST: ${{ steps.digest.outputs.digest }}
           DIGEST_REF: ${{ steps.digest.outputs.digest_ref }}
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SPDX_VERSION: ${{ steps.sbom.outputs.spdx_version }}
+          SPDX_PACKAGES: ${{ steps.sbom.outputs.package_count }}
         run: |
           set -euo pipefail
           {
-            echo "## GHCR API Image Published (Signed & Attested)"
+            echo "## GHCR API Image Published (Signed, Attested & Verified)"
             echo ""
             echo "| Field | Value |"
             echo "| :--- | :--- |"
@@ -181,9 +252,9 @@ jobs:
             echo "| **Digest** | \`${IMAGE_DIGEST}\` |"
             echo "| **Immutable ref** | \`${DIGEST_REF}\` |"
             echo "| **Source commit** | \`${SOURCE_SHA}\` |"
-            echo "| **Signing** | Cosign keyless (GitHub Actions OIDC) |"
-            echo "| **Provenance** | GitHub Artifact Attestation (\`actions/attest-build-provenance\`) |"
-            echo "| **SBOM** | Buildx SPDX-2.3 OCI attestation manifest (unsigned) |"
+            echo "| **Signing** | Cosign keyless (GitHub Actions OIDC + Rekor tlog) |"
+            echo "| **Provenance** | GitHub Artifact Attestation (\`actions/attest-build-provenance\`, SLSA v1) |"
+            echo "| **SBOM** | GitHub Artifact Attestation (\`actions/attest\`, ${SPDX_VERSION}, ${SPDX_PACKAGES} packages) + Buildx OCI manifest |"
             echo ""
             echo "### Pull & Verify"
             echo '```bash'
@@ -191,7 +262,8 @@ jobs:
             echo "cosign verify ${DIGEST_REF} \\"
             echo "  --certificate-identity-regexp '^https://github\.com/Kshama-1104/Skin_Cancer_Classification_Pipeline/\.github/workflows/publish-ghcr\.yml@refs/tags/api-v[0-9]+\.[0-9]+\.[0-9]+$' \\"
             echo "  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'"
-            echo "gh attestation verify oci://${DIGEST_REF} --owner Kshama-1104 --repo Kshama-1104/Skin_Cancer_Classification_Pipeline"
+            echo "gh attestation verify oci://${DIGEST_REF} --repo Kshama-1104/Skin_Cancer_Classification_Pipeline --predicate-type https://slsa.dev/provenance/v1"
+            echo "gh attestation verify oci://${DIGEST_REF} --repo Kshama-1104/Skin_Cancer_Classification_Pipeline --predicate-type https://spdx.dev/Document"
             echo '```'
             echo ""
             echo "> **Note:** GHCR is the container distribution channel. AWS ECR remains the separate AWS ECS Fargate deployment registry."
