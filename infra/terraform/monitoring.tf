@@ -131,3 +131,43 @@ resource "aws_cloudwatch_metric_alarm" "rds_low_storage" {
     DBInstanceIdentifier = aws_db_instance.postgres[0].identifier
   }
 }
+
+resource "aws_cloudwatch_metric_alarm" "alb_latency_p95_high" {
+  count               = var.enable_ephemeral_runtime ? 1 : 0
+  alarm_name          = "${local.name_prefix}-alb-latency-p95-high"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 3
+  metric_name         = "TargetResponseTime"
+  namespace           = "AWS/ApplicationELB"
+  period              = 60
+  extended_statistic  = "p95"
+  threshold           = 2.0
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "ALB p95 target response time exceeded 2.0 seconds"
+  alarm_actions       = local.alarm_actions
+
+  dimensions = {
+    TargetGroup  = aws_lb_target_group.api[0].arn_suffix
+    LoadBalancer = aws_lb.api[0].arn_suffix
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "api_cpu_high" {
+  count               = var.enable_ephemeral_runtime ? 1 : 0
+  alarm_name          = "${local.name_prefix}-api-cpu-high"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 3
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/ECS"
+  period              = 60
+  statistic           = "Average"
+  threshold           = 80
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "ECS API CPU utilization above 80%"
+  alarm_actions       = local.alarm_actions
+
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main[0].name
+    ServiceName = aws_ecs_service.api[0].name
+  }
+}
