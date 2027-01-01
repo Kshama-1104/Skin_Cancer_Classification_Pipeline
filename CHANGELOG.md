@@ -8,6 +8,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added & Verified (API `1.2.6` / SDKs `1.0.0` GA)
+- **Python SDK `1.0.0` (PyPI):** Published [`skin-cancer-ai==1.0.0`](https://pypi.org/project/skin-cancer-ai/) via GitHub Actions OIDC Trusted Publishing; clean consumer install verified.
+- **TypeScript SDK `1.0.0` (npm):** Published [`skin-cancer-ai@1.0.0`](https://www.npmjs.com/package/skin-cancer-ai) via `npm stage publish` with GitHub Actions Sigstore provenance; clean consumer install verified.
+- **Java SDK `1.0.0` (Maven Central):** Published [`io.github.kshama-1104:skin-cancer-ai:1.0.0`](https://repo.maven.apache.org/maven2/io/github/kshama-1104/skin-cancer-ai/1.0.0/) with GPG RSA-4096 signatures; clean empty-repo Java 17 resolution verified.
+- **Staging Live Integration (`POST /api/v1/predict`):** Verified genuine authenticated inference against AWS staging (`api/app/` `1.2.6`, `MobileNetV3Large` `mobilenet_v3_large_vit8788`, `0=benign`, `1=malignant`) across Direct API (`HTTP 200`), Python `1.0.0`, TypeScript `1.0.0`, and Java `1.0.0` with matching outputs. Temporary `predict:write` key was revoked (`HTTP 401` confirmed) and temporary QA account was deactivated and locked (not deleted). *(Staging validation only — not production certification.)*
+
 ### Fixed
 - Verify `evaluate_checkpoint.py --sha256` before loading TorchScript models as well as state-dict checkpoints.
 

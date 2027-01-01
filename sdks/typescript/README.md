@@ -2,6 +2,8 @@
 
 > **Release Status:** `skin-cancer-ai` `1.0.0` is **publicly available on npm** ([`npmjs.com/package/skin-cancer-ai`](https://www.npmjs.com/package/skin-cancer-ai)), targeting API `1.2.6`, licensed under Apache-2.0, and published with GitHub Actions Sigstore provenance.
 
+> **Deployed Model Note:** The default staging model `mobilenet_v3_large_vit8788` uses the **`MobileNetV3Large`** architecture (`0 = benign`, `1 = malignant`). Despite `vit` in the identifier/checkpoint path, it is **not** a Vision Transformer.
+
 > **Research-Only Notice:** All endpoints serve academic research and educational workflows only. Responses are **not** certified clinical diagnoses.
 
 ---
