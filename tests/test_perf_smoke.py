@@ -32,6 +32,17 @@ class PerfSmokeTests(unittest.TestCase):
         self.assertEqual(summary["max"], 40.0)
         self.assertEqual(summary["p50"], 24.0)
 
+    def test_run_batch_computes_throughput_and_success_rate(self) -> None:
+        from unittest.mock import patch
+        from scripts.perf_smoke import _run_batch
+
+        with patch("scripts.perf_smoke._http_request", return_value=(200, 15.0, {"inference_time_ms": 4.2})):
+            res = _run_batch("http://example.invalid/api/v1/predict", iterations=6, concurrency=3)
+        self.assertEqual(res["statuses"], {"200": 6})
+        self.assertEqual(res["success_rate"], 1.0)
+        self.assertGreater(res["requests_per_second"], 0.0)
+        self.assertEqual(res["server_inference_ms"]["p50"], 4.2)
+
 
 if __name__ == "__main__":
     unittest.main()

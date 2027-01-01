@@ -10,6 +10,7 @@ client roundtrip latency.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -101,10 +102,50 @@ def _build_multipart_image(image_path: str, model_id: Optional[str] = None) -> T
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
+def _run_batch(
+    url: str,
+    *,
+    iterations: int,
+    concurrency: int,
+    method: str = "GET",
+    headers: Optional[Dict[str, str]] = None,
+    body: Optional[bytes] = None,
+    timeout: float = 30.0,
+) -> Dict[str, Any]:
+    statuses: Dict[str, int] = {}
+    rtts: List[float] = []
+    infer_ms: List[float] = []
+    workers = max(1, min(concurrency, iterations))
+    t0 = time.perf_counter()
+
+    def _one(_: int) -> Tuple[int, float, Optional[Dict[str, Any]]]:
+        return _http_request(url, method=method, headers=headers, body=body, timeout=timeout)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for code, ms, parsed in pool.map(_one, range(iterations)):
+            statuses[str(code)] = statuses.get(str(code), 0) + 1
+            rtts.append(ms)
+            if parsed and isinstance(parsed.get("inference_time_ms"), (int, float)):
+                infer_ms.append(float(parsed["inference_time_ms"]))
+
+    wall_s = max(time.perf_counter() - t0, 1e-6)
+    ok_count = sum(v for k, v in statuses.items() if k.startswith("2"))
+    result: Dict[str, Any] = {
+        "statuses": statuses,
+        "success_rate": round(ok_count / iterations, 4) if iterations else 0.0,
+        "requests_per_second": round(iterations / wall_s, 2),
+        "roundtrip_ms": summarize_latencies(rtts),
+    }
+    if infer_ms:
+        result["server_inference_ms"] = summarize_latencies(infer_ms)
+    return result
+
+
 def run_smoke(
     base_url: str,
     *,
     iterations: int = 3,
+    concurrency: int = 1,
     image_path: Optional[str] = None,
     model_id: Optional[str] = None,
     api_key: Optional[str] = None,
@@ -112,20 +153,21 @@ def run_smoke(
 ) -> Dict[str, Any]:
     """Execute public GET benchmarks and optional unauth/auth predict smoke checks."""
     base = base_url.rstrip("/")
-    report: Dict[str, Any] = {"base_url": base, "iterations": iterations, "endpoints": {}}
+    eff_conc = max(1, concurrency)
+    report: Dict[str, Any] = {
+        "base_url": base,
+        "iterations": iterations,
+        "concurrency": eff_conc,
+        "endpoints": {},
+    }
 
     for path in ("/health", "/ready", "/api/v1/models"):
-        statuses: Dict[str, int] = {}
-        rtts: List[float] = []
-        for _ in range(iterations):
-            code, ms, _ = _http_request(f"{base}{path}", timeout=timeout)
-            statuses[str(code)] = statuses.get(str(code), 0) + 1
-            rtts.append(ms)
-        report["endpoints"][path] = {"statuses": statuses, "roundtrip_ms": summarize_latencies(rtts)}
+        report["endpoints"][path] = _run_batch(
+            f"{base}{path}", iterations=iterations, concurrency=eff_conc, timeout=timeout
+        )
 
     if image_path:
         body, ctype = _build_multipart_image(image_path, model_id)
-        # Unauthenticated predict should be rejected (401/403)
         unauth_code, unauth_ms, _ = _http_request(
             f"{base}/api/v1/predict",
             method="POST",
@@ -136,26 +178,15 @@ def run_smoke(
         report["unauthenticated_predict"] = {"status": unauth_code, "roundtrip_ms": round(unauth_ms, 3)}
 
         if api_key:
-            p_statuses: Dict[str, int] = {}
-            p_rtts: List[float] = []
-            p_infer: List[float] = []
-            for _ in range(iterations):
-                code, ms, parsed = _http_request(
-                    f"{base}/api/v1/predict",
-                    method="POST",
-                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": ctype},
-                    body=body,
-                    timeout=timeout,
-                )
-                p_statuses[str(code)] = p_statuses.get(str(code), 0) + 1
-                p_rtts.append(ms)
-                if parsed and isinstance(parsed.get("inference_time_ms"), (int, float)):
-                    p_infer.append(float(parsed["inference_time_ms"]))
-            report["endpoints"]["/api/v1/predict"] = {
-                "statuses": p_statuses,
-                "roundtrip_ms": summarize_latencies(p_rtts),
-                "server_inference_ms": summarize_latencies(p_infer),
-            }
+            report["endpoints"]["/api/v1/predict"] = _run_batch(
+                f"{base}/api/v1/predict",
+                iterations=iterations,
+                concurrency=eff_conc,
+                method="POST",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": ctype},
+                body=body,
+                timeout=timeout,
+            )
 
     return report
 
@@ -164,6 +195,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Repeatable Skin Cancer AI API performance smoke test.")
     parser.add_argument("--base-url", required=True, help="Target API base URL (e.g. http://127.0.0.1:8000).")
     parser.add_argument("--iterations", type=int, default=3, help="Requests per endpoint.")
+    parser.add_argument("--concurrency", type=int, default=1, help="Concurrent worker threads per endpoint.")
     parser.add_argument("--image", default=None, help="Optional non-identifiable PNG test fixture.")
     parser.add_argument("--model-id", default=None, help="Optional verified model_id.")
     args = parser.parse_args(argv)
@@ -171,6 +203,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     result = run_smoke(
         args.base_url,
         iterations=max(1, args.iterations),
+        concurrency=max(1, args.concurrency),
         image_path=args.image,
         model_id=args.model_id,
         api_key=api_key,
