@@ -28,6 +28,7 @@ This Terraform stack provisions the approved **ECS Fargate (`ap-southeast-2` Syd
   - Remaining ECR findings are unpatched local-only `util-linux`/`dpkg` advisories; `torch==2.13.0` emits `torch.jit.*` deprecation warnings.
   - Staging currently runs restricted `HTTP:80` only (`acm_certificate_arn = ""`) and placeholder `CORS_ALLOWED_ORIGINS` (`https://app.example.org`); configure ACM TLS and explicit client origins before external browser traffic.
   - All three **`1.0.0` GA SDKs** are published and verified on PyPI (`skin-cancer-ai==1.0.0`), npm (`skin-cancer-ai@1.0.0`), and Maven Central (`io.github.kshama-1104:skin-cancer-ai:1.0.0`); live staging integration passed across Direct API and all three SDKs (staging validation only, not production certification).
+- **GHCR vs. AWS ECR:** `.github/workflows/publish-ghcr.yml` publishes container distribution images to `ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api` on `api-v*` tags or manual dispatch. **AWS ECR remains the deployment registry for ECS Fargate**; the GHCR workflow does not alter Terraform, ECS, or ECR.
 
 ## Option D — On-Demand Sprint Staging (`enable_ephemeral_runtime`)
 
