@@ -1,6 +1,8 @@
 # Skin Cancer Classification AI Python SDK
 
-> **Release Status:** `skin-cancer-ai` `1.0.0` (General Availability candidate, targeting API `1.2.6`). Package publication to PyPI is pending final release authorization; until published, install locally from the wheel or editable source directory.
+> **Release Status:** `skin-cancer-ai` `1.0.0` is **publicly available on PyPI** ([`pypi.org/project/skin-cancer-ai`](https://pypi.org/project/skin-cancer-ai/)), targeting API `1.2.6`, licensed under Apache-2.0, and published via GitHub Actions OIDC Trusted Publishing.
+
+> **Deployed Model Note:** The default staging model `mobilenet_v3_large_vit8788` uses the **`MobileNetV3Large`** architecture (`0 = benign`, `1 = malignant`). Despite `vit` in the identifier/checkpoint path, it is **not** a Vision Transformer.
 
 > **Research-Only Notice:** All endpoints serve academic research and educational workflows only. Responses are **not** certified clinical diagnoses.
 
@@ -16,7 +18,17 @@
 
 ## Installation
 
-### Local Installation (Available Now)
+### PyPI Installation
+
+```bash
+pip install skin-cancer-ai
+# Or pin explicitly:
+pip install skin-cancer-ai==1.0.0
+```
+
+Package page: [https://pypi.org/project/skin-cancer-ai/](https://pypi.org/project/skin-cancer-ai/)
+
+### Local Installation *(Contributors / Development)*
 
 ```bash
 # Editable install from the repository root
@@ -24,12 +36,6 @@ pip install -e ./sdks/python
 
 # Or install from a locally built wheel (after building locally)
 pip install ./sdks/python/dist/skin_cancer_ai-1.0.0-py3-none-any.whl
-```
-
-### PyPI Installation *(Once Published)*
-
-```bash
-pip install skin-cancer-ai==1.0.0
 ```
 
 ---

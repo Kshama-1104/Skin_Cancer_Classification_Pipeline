@@ -395,6 +395,24 @@ git clone https://github.com/Kshama-1104/Skin-Cancer-Classification-Pipeline-AIM
 
 ---
 
+## Official SDKs & Deployed Platform API (`v1.2.6` / SDKs `1.0.0` GA)
+
+All three client SDKs target the deployed FastAPI inference platform (`api/app/`, **API version `1.2.6`**) and are publicly published at **`1.0.0` GA** under the Apache License 2.0.
+
+| Language | Package / Coordinates | Install Command | Registry | Docs |
+| :--- | :--- | :--- | :--- | :--- |
+| **Python** (`>=3.10`) | `skin-cancer-ai==1.0.0` | `pip install skin-cancer-ai` | [PyPI](https://pypi.org/project/skin-cancer-ai/) | [sdks/python/README.md](sdks/python/README.md) |
+| **TypeScript / JS** (Node `>=20`, browsers) | `skin-cancer-ai@1.0.0` | `npm install skin-cancer-ai` | [npm](https://www.npmjs.com/package/skin-cancer-ai) | [sdks/typescript/README.md](sdks/typescript/README.md) |
+| **Java** (`>=17`) | `io.github.kshama-1104:skin-cancer-ai:1.0.0` | Maven `<dependency>` | [Maven Central](https://repo.maven.apache.org/maven2/io/github/kshama-1104/skin-cancer-ai/1.0.0/) | [sdks/java/README.md](sdks/java/README.md) |
+
+- **Prediction endpoint:** `POST /api/v1/predict` (`multipart/form-data`: required `image` [PNG, JPG, JPEG, or WEBP], optional `model_id`).
+- **Authentication:** `Authorization: Bearer <api_key>` with required **`predict:write`** scope (never sent on public `GET` routes `/health`, `/ready`, `/api/v1/models`, `/api/v1/models/{model_id}`).
+- **Deployed model:** **`MobileNetV3Large`** (`model_id`: `mobilenet_v3_large_vit8788`; labels: `0 = benign`, `1 = malignant`). Despite `vit` in the identifier/checkpoint path, this model is **not** a Vision Transformer. All outputs are **research/software predictions only**, not clinical diagnoses.
+- **Staging vs. Production:** Staging currently runs on AWS ECS Fargate (`ap-southeast-2`, allowlisted `HTTP:80`); no public production URL is published yet. Production launch requires HTTPS/ACM TLS, Multi-AZ RDS, and multi-task API scaling.
+- **Verified Staging Integration (Not Production Certification):** Using an identical non-identifiable repository fixture (`skin cancer checker/1.png`), live authenticated `POST /api/v1/predict` passed across the **Direct AWS staging API (`HTTP 200`)**, **Python SDK `1.0.0` (PyPI)**, **TypeScript SDK `1.0.0` (npm)**, and **Java SDK `1.0.0` (Maven Central)** with matching `model_id` and prediction outputs. The temporary `predict:write` API key was revoked (`HTTP 401` verified after revocation), the temporary QA account was deactivated and locked (not deleted), and the ALB security group was restored exactly.
+
+---
+
 ## Contributing
 
 Contributions, bug reports, reproducibility audits, and new experiment proposals are welcome. Please review [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).

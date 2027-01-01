@@ -1,6 +1,8 @@
 # Skin Cancer Classification AI Java SDK
 
-> **Release Status:** `io.github.kshama-1104:skin-cancer-ai` (`1.0.0`) is prepared for General Availability (targeting API `1.2.6`). Package publication to Maven Central is pending final release authorization and GPG/Central Portal setup; until published, install locally from this directory (`mvn install`).
+> **Release Status:** `io.github.kshama-1104:skin-cancer-ai:1.0.0` is **publicly available on Maven Central** ([`repo.maven.apache.org`](https://repo.maven.apache.org/maven2/io/github/kshama-1104/skin-cancer-ai/1.0.0/)), targeting API `1.2.6`, licensed under Apache-2.0, and GPG-signed (RSA-4096).
+
+> **Deployed Model Note:** The default staging model `mobilenet_v3_large_vit8788` uses the **`MobileNetV3Large`** architecture (`0 = benign`, `1 = malignant`). Despite `vit` in the identifier/checkpoint path, it is **not** a Vision Transformer.
 
 > **Research-Only Notice:** All API endpoints serve academic research and educational workflows only and are **not** certified clinical diagnostics.
 
@@ -19,6 +21,8 @@
 
 ## Installation
 
+### Maven Central Installation
+
 ```xml
 <dependency>
   <groupId>io.github.kshama-1104</groupId>
@@ -27,7 +31,11 @@
 </dependency>
 ```
 
-Build and install locally into your local Maven repository using Java 17 (or Docker `maven:3.9-eclipse-temurin-17`):
+Artifacts: [https://repo.maven.apache.org/maven2/io/github/kshama-1104/skin-cancer-ai/1.0.0/](https://repo.maven.apache.org/maven2/io/github/kshama-1104/skin-cancer-ai/1.0.0/)
+
+### Local Build *(Contributors / Development)*
+
+Build and test locally using Java 17 (or Docker `maven:3.9-eclipse-temurin-17`):
 
 ```bash
 cd sdks/java

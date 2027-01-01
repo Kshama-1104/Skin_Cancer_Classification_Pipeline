@@ -27,7 +27,7 @@ This Terraform stack provisions the approved **ECS Fargate (`ap-southeast-2` Syd
   - `pillow==13.0.0` `CVE-2026-137940` (`4.7 MEDIUM`, `fix_versions=[]`) is waived as double-unreachable (no `ImageMath` usage, TIFF blocked).
   - Remaining ECR findings are unpatched local-only `util-linux`/`dpkg` advisories; `torch==2.13.0` emits `torch.jit.*` deprecation warnings.
   - Staging currently runs restricted `HTTP:80` only (`acm_certificate_arn = ""`) and placeholder `CORS_ALLOWED_ORIGINS` (`https://app.example.org`); configure ACM TLS and explicit client origins before external browser traffic.
-  - SDK packages (`0.1.0`) remain unpublished pending PyPI, npm, and Maven Central/GPG credentials.
+  - All three **`1.0.0` GA SDKs** are published and verified on PyPI (`skin-cancer-ai==1.0.0`), npm (`skin-cancer-ai@1.0.0`), and Maven Central (`io.github.kshama-1104:skin-cancer-ai:1.0.0`); live staging integration passed across Direct API and all three SDKs (staging validation only, not production certification).
 
 ## Option D — On-Demand Sprint Staging (`enable_ephemeral_runtime`)
 
