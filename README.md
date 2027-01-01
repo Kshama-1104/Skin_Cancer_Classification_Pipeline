@@ -411,6 +411,23 @@ All three client SDKs target the deployed FastAPI inference platform (`api/app/`
 - **Staging vs. Production:** Staging currently runs on AWS ECS Fargate (`ap-southeast-2`, allowlisted `HTTP:80`); no public production URL is published yet. Production launch requires HTTPS/ACM TLS, Multi-AZ RDS, and multi-task API scaling.
 - **Verified Staging Integration (Not Production Certification):** Using an identical non-identifiable repository fixture (`skin cancer checker/1.png`), live authenticated `POST /api/v1/predict` passed across the **Direct AWS staging API (`HTTP 200`)**, **Python SDK `1.0.0` (PyPI)**, **TypeScript SDK `1.0.0` (npm)**, and **Java SDK `1.0.0` (Maven Central)** with matching `model_id` and prediction outputs. The temporary `predict:write` API key was revoked (`HTTP 401` verified after revocation), the temporary QA account was deactivated and locked (not deleted), and the ALB security group was restored exactly.
 
+### Container Image Distribution (GHCR vs. AWS ECR)
+
+- **GHCR (Distribution Channel):** `.github/workflows/publish-ghcr.yml` builds and publishes immutable `linux/amd64` API images (with OCI labels, SBOM, and provenance attestations) to `ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api` using `GITHUB_TOKEN` (`contents: read`, `packages: write`).
+- **Tagging Convention:** Triggered only by manual `workflow_dispatch` (input `api_tag`, format `api-vMAJOR.MINOR.PATCH`, e.g., `api-v1.2.6`) or explicit `api-v*` Git tags — unrelated SDK release tags never trigger container publishing. Existing version tags are never overwritten.
+- **AWS ECR (Deployment Registry):** AWS ECR remains the separate registry used by AWS ECS Fargate staging (`ap-southeast-2`); the GHCR workflow does **not** modify or replace AWS ECR deployment configuration.
+
+```bash
+# Pull an immutable published API image
+docker pull ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api:1.2.6
+
+# Run locally (non-root appuser, port 8000, built-in /health check)
+docker run --rm -p 8000:8000 ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api:1.2.6
+
+# Inspect image digest, SBOM, and build provenance attestations
+docker buildx imagetools inspect ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api:1.2.6
+```
+
 ---
 
 ## Contributing

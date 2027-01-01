@@ -1,0 +1,148 @@
+name: Publish API Docker Image (GHCR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_tag:
+        description: "Immutable API release tag to build and publish (format: api-vMAJOR.MINOR.PATCH, e.g. api-v1.2.6)"
+        required: true
+        type: string
+  push:
+    tags:
+      - "api-v*"
+
+permissions: {}
+
+concurrency:
+  group: publish-ghcr-${{ github.event.inputs.api_tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/kshama-1104/skin-cancer-classification-pipeline-api
+
+jobs:
+  publish:
+    name: Build, Attest & Publish linux/amd64 API Image to GHCR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Validate API tag and derive immutable image version
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.api_tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            API_TAG="$INPUT_TAG"
+          else
+            API_TAG="$REF_NAME"
+          fi
+
+          if [[ ! "$API_TAG" =~ ^api-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Invalid API tag '$API_TAG'. Expected format: api-vMAJOR.MINOR.PATCH (e.g. api-v1.2.6)."
+            exit 1
+          fi
+
+          APP_VERSION="${BASH_REMATCH[1]}"
+          {
+            echo "api_tag=${API_TAG}"
+            echo "app_version=${APP_VERSION}"
+            echo "image_ref=${IMAGE_NAME}:${APP_VERSION}"
+            echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+          echo "Validated API tag=${API_TAG}, APP_VERSION=${APP_VERSION}, image=${IMAGE_NAME}:${APP_VERSION}"
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.api_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Capture checked-out source commit
+        id: source
+        run: |
+          set -euo pipefail
+          SOURCE_SHA="$(git rev-parse HEAD)"
+          echo "sha=${SOURCE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Checked-out source commit: ${SOURCE_SHA}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry (GITHUB_TOKEN)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Preflight check only — not a registry-enforced atomic immutability guarantee.
+      - name: Guard against overwriting an existing immutable version tag
+        env:
+          TARGET_IMAGE: ${{ steps.meta.outputs.image_ref }}
+        run: |
+          set -euo pipefail
+          if docker buildx imagetools inspect "$TARGET_IMAGE" >/dev/null 2>&1; then
+            echo "::error::Immutable tag already exists in GHCR: ${TARGET_IMAGE}. Refusing to overwrite."
+            exit 1
+          fi
+          echo "Confirmed tag does not exist yet: ${TARGET_IMAGE}"
+
+      - name: Build and push linux/amd64 image with SBOM and provenance attestations
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: |
+            ${{ steps.meta.outputs.image_ref }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+          labels: |
+            org.opencontainers.image.title=Skin Cancer Classification AI Platform API
+            org.opencontainers.image.description=FastAPI + PyTorch MobileNetV3Large inference API (research use only; not clinical diagnosis)
+            org.opencontainers.image.url=https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline
+            org.opencontainers.image.source=https://github.com/Kshama-1104/Skin_Cancer_Classification_Pipeline
+            org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.app_version }}
+            org.opencontainers.image.licenses=Apache-2.0
+
+      - name: Write GHCR publication summary
+        env:
+          API_TAG: ${{ steps.meta.outputs.api_tag }}
+          APP_VERSION: ${{ steps.meta.outputs.app_version }}
+          IMAGE_REF: ${{ steps.meta.outputs.image_ref }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## GHCR API Image Published"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **API tag** | \`${API_TAG}\` |"
+            echo "| **Version** | \`${APP_VERSION}\` |"
+            echo "| **Platform** | \`linux/amd64\` |"
+            echo "| **Image reference** | \`${IMAGE_REF}\` |"
+            echo "| **Digest** | \`${IMAGE_DIGEST}\` |"
+            echo "| **Source commit** | \`${SOURCE_SHA}\` |"
+            echo ""
+            echo "### Pull & Verify"
+            echo '```bash'
+            echo "docker pull ${IMAGE_REF}"
+            echo "docker buildx imagetools inspect ${IMAGE_REF}"
+            echo '```'
+            echo ""
+            echo "> **Note:** GHCR is the container distribution channel. AWS ECR remains the separate AWS ECS Fargate deployment registry."
+          } >> "$GITHUB_STEP_SUMMARY"
